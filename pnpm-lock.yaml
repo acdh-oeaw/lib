@@ -217,7 +217,7 @@ importers:
         specifier: ^1.10.1
         version: 1.10.1
       node:
-        specifier: runtime:26.15.0
+        specifier: runtime:26.x
         version: runtime:26.15.0
       npm-run-all2:
         specifier: ^9.1.0
