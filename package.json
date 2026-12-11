@@ -30,25 +30,24 @@
 		"validate": "run-p format:check lint:check types:check test"
 	},
 	"dependencies": {
-		"is-network-error": "^1.3.0"
+		"is-network-error": "^1.3.2"
 	},
 	"devDependencies": {
 		"@acdh-oeaw/tsconfig-lib": "^1.3.0",
-		"@arethetypeswrong/core": "^0.18.2",
+		"@arethetypeswrong/core": "^0.18.5",
 		"@changesets/changelog-github": "^2.0.1",
 		"@changesets/cli": "^3.1.0",
-		"@sinonjs/fake-timers": "^15.1.0",
-		"@types/node": "^24.10.9",
-		"@types/sinonjs__fake-timers": "^15.0.1",
-		"expect-type": "^1.3.0",
+		"@sinonjs/fake-timers": "^15.5.0",
+		"@types/node": "^26.6.12",
+		"expect-type": "^1.4.0",
 		"lefthook": "^2.3.2",
-		"listhen": "^1.9.0",
-		"npm-run-all2": "^8.0.4",
+		"listhen": "^1.10.1",
+		"npm-run-all2": "^9.1.0",
 		"oxfmt": "^0.82.0",
 		"oxlint": "^1.97.0",
 		"oxlint-tsgolint": "^7.0.2009",
-		"tsdown": "^0.19.0",
-		"typescript": "^5.9.3",
+		"tsdown": "^0.23.9",
+		"typescript": "^7.0.2",
 		"uvu": "^0.5.6"
 	},
 	"devEngines": {
@@ -59,7 +58,7 @@
 		},
 		"runtime": {
 			"name": "node",
-			"version": "26.x",
+			"version": "26.15.0",
 			"onFail": "download"
 		}
 	},
