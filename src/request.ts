@@ -143,7 +143,6 @@ export async function request(
 
 	let attempts = 0;
 
-	// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
 	while (true) {
 		const timeoutSignal = timeout === false ? undefined : AbortSignal.timeout(timeout);
 

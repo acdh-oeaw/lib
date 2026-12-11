@@ -1,12 +1,8 @@
-onlyBuiltDependencies:
-  - '@parcel/watcher'
-  - esbuild
-  - node
-  - simple-git-hooks
-  - unrs-resolver
+allowBuilds:
+  '@parcel/watcher': true
+  lefthook: true
+  node: true
 
-# https://pnpm.io/settings#shellemulator
+engineStrict: true
+
 shellEmulator: true
-
-# https://pnpm.io/settings#strictdepbuilds
-strictDepBuilds: true

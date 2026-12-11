@@ -32,7 +32,7 @@ test("should set nested array item", () => {
 test("should set sparse array item", () => {
 	const obj = {};
 	set(obj, "one.1.1.two", "test");
-	// eslint-disable-next-line no-sparse-arrays
+	// oxlint-disable-next-line no-sparse-arrays
 	assert.equal(obj, { one: [, [, { two: "test" }]] });
 });
 
