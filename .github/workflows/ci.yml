@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm and Node.js
+        uses: pnpm/setup@v3
+        with:
+          cache: true
+          require-lockfile: true
+
+      - name: Check formatting, lint, types and tests with Node.js
+        run: pnpm run validate
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Test with Bun
+        # pnpm's uvu shim can select the project-local Node.js binary.
+        run: bun node_modules/uvu/bin.js

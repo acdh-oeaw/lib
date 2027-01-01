@@ -31,7 +31,7 @@
 		"validate": "run-p format:check lint:check types:check test"
 	},
 	"dependencies": {
-		"is-network-error": "^1.3.2"
+		"@standard-schema/spec": "^1.1.0"
 	},
 	"devDependencies": {
 		"@acdh-oeaw/tsconfig-lib": "^1.3.0",
@@ -49,7 +49,8 @@
 		"oxlint-tsgolint": "^7.0.2009",
 		"tsdown": "^0.23.9",
 		"typescript": "^7.0.2",
-		"uvu": "^0.5.6"
+		"uvu": "^0.5.6",
+		"valibot": "^1.5.0"
 	},
 	"devEngines": {
 		"packageManager": {

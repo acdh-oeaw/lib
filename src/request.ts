@@ -1,525 +1,573 @@
-import isNetworkError from "is-network-error";
+import type { StandardSchemaV1 } from "@standard-schema/spec";
 
-import { err, ok, type Result } from "./result.ts";
 import { wait } from "./wait.ts";
 
-export type ResponseType =
-	| "arrayBuffer"
-	| "blob"
-	| "formData"
-	| "json"
-	| "raw"
-	| "stream"
-	| "text"
-	| "void";
+export type HttpMethod = "delete" | "get" | "head" | "options" | "patch" | "post" | "put";
 
-export type HttpMethod = "delete" | "get" | "head" | "options" | "patch" | "post" | "put" | "trace";
+interface ResponseTypes {
+	bytes: Uint8Array<ArrayBuffer>;
+	json: unknown;
+	text: string;
+	void: undefined;
+}
 
-/**
- * We rely on `JSON.stringify` semantics for treating `undefined`, and don't want type errors for
- * `undefined` values in objects.
- */
-type JsonPrimitive = string | number | boolean | null | undefined;
-type JsonValue = JsonPrimitive | Array<JsonValue> | { [key: string]: JsonValue };
+export type ResponseType = keyof ResponseTypes;
 
-export type RequestBody = BodyInit | JsonValue | null;
+/** @see {@link https://github.com/oven-sh/bun/issues/23741#issuecomment-3410060027} */
+type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
-export interface RequestOptions<TResponseType extends ResponseType> extends Omit<
-	RequestInit,
-	"body" | "method"
-> {
-	body?: RequestBody;
-	fetch?: typeof globalThis.fetch;
-	method?: HttpMethod;
-	responseType: TResponseType;
+type RequestBody =
+	| { body?: BodyInit; json?: never }
+	| {
+			body?: never;
+			/** Serialized with `JSON.stringify`, and sent with a json `content-type`. */
+			json: unknown;
+	  };
+
+interface BaseRequestOptions extends Omit<RequestInit, "body" | "method" | "signal"> {
 	/**
+	 * Milliseconds for each attempt, including reading and validating the body. Without it, an unresponsive server
+	 * can use up the whole `timeout`, leaving no time for retries.
+	 */
+	attemptTimeout?: number;
+	fetch?: Fetch;
+	/**
+	 * Retries safe methods after network errors, attempt timeouts and http 408, 429, 500, 502, 503 and 504.
+	 * Waits with exponential backoff, or as long as a `retry-after` header asks, if that fits within the
+	 * `timeout` and is at most a minute.
+	 *
 	 * @default 0
 	 */
 	retries?: number;
+	signal?: AbortSignal;
 	/**
-	 * Timeout in milliseconds.
+	 * Milliseconds for the whole request, including retries, reading and validating the body.
 	 *
 	 * @default 10_000
 	 */
 	timeout?: number | false;
 }
 
-export type RequestError = AbortError | HttpError | NetworkError | TimeoutError;
+export type RequestOptions<
+	TResponseType extends ResponseType = ResponseType,
+	TSchema extends StandardSchemaV1 | undefined = undefined,
+> = BaseRequestOptions &
+	RequestBody &
+	({ method?: Exclude<HttpMethod, "head"> } | { method: "head"; responseType: "void" }) & {
+		responseType: TResponseType;
+		/** Validates a json response body, with any [Standard Schema](https://standardschema.dev), like valibot or zod. */
+		schema?: TResponseType extends "json" ? TSchema : never;
+	};
 
-export type RequestResult<TData> = Result<{ data: TData; headers: Headers }, RequestError>;
-
-/** ===============================================================================================
- * Request.
- =============================================================================================== */
-
-export async function request(
-	url: URL | string,
-	options: RequestOptions<"arrayBuffer">,
-): Promise<RequestResult<ArrayBuffer>>;
-
-export async function request(
-	url: URL | string,
-	options: RequestOptions<"blob">,
-): Promise<RequestResult<Blob>>;
-
-export async function request(
-	url: URL | string,
-	options: RequestOptions<"formData">,
-): Promise<RequestResult<FormData>>;
-
-export async function request(
-	url: URL | string,
-	options: RequestOptions<"json">,
-): Promise<RequestResult<unknown>>;
-
-export async function request<TData>(
-	url: URL | string,
-	options: RequestOptions<"json">,
-): Promise<RequestResult<TData>>;
-
-export async function request(
-	url: URL | string,
-	options: RequestOptions<"raw">,
-): Promise<RequestResult<Response>>;
-
-export async function request(
-	url: URL | string,
-	options: RequestOptions<"stream">,
-): Promise<RequestResult<ReadableStream<Uint8Array> | null>>;
-
-export async function request(
-	url: URL | string,
-	options: RequestOptions<"text">,
-): Promise<RequestResult<string>>;
-
-export async function request(
-	url: URL | string,
-	options: RequestOptions<"void">,
-): Promise<RequestResult<null>>;
-
-export async function request(
-	url: URL | string,
-	options: RequestOptions<ResponseType>,
-): Promise<RequestResult<unknown>> {
-	const {
-		body: initBody,
-		fetch = globalThis.fetch,
-		headers: initHeaders,
-		method: initMethod,
-		responseType,
-		retries = 0,
-		signal: externalSignal,
-		timeout = 10_000,
-		...fetchOptions
-	} = options;
-
-	const method = initMethod != null ? (initMethod.toUpperCase() as Uppercase<HttpMethod>) : "GET";
-
-	const headers = new Headers(initHeaders);
-
-	if (!headers.has("accept")) {
-		if (responseType === "json") {
-			headers.set("accept", "application/json");
-		} else if (responseType === "text") {
-			headers.set("accept", "text/plain");
-		} else {
-			headers.set("accept", "*/*");
-		}
-	}
-
-	let body: BodyInit | null = null;
-
-	if (initBody !== undefined) {
-		if (isJsonBody(initBody)) {
-			body = JSON.stringify(initBody);
-
-			if (!headers.has("content-type")) {
-				headers.set("content-type", "application/json");
-			}
-		} else {
-			body = initBody;
-		}
-	}
-
-	let attempts = 0;
-
-	while (true) {
-		const timeoutSignal = timeout === false ? undefined : AbortSignal.timeout(timeout);
-
-		const signal =
-			externalSignal && timeoutSignal
-				? AbortSignal.any([externalSignal, timeoutSignal])
-				: (externalSignal ?? timeoutSignal ?? null);
-
-		const request = new Request(url, { ...fetchOptions, body, headers, method, signal });
-
-		try {
-			const response = await fetch(request);
-
-			if (!response.ok) {
-				throw new HttpError(request, response);
-			}
-
-			if (method === "HEAD") {
-				const data = null;
-				return ok({ data, headers: response.headers });
-			}
-
-			switch (responseType) {
-				case "json": {
-					if (response.status === 204 || response.headers.get("content-length") === "0") {
-						await response.body?.cancel();
-						const data = null;
-						return ok({ data, headers: response.headers });
-					}
-
-					const data = (await response.json()) as unknown;
-					return ok({ data, headers: response.headers });
-				}
-
-				case "void": {
-					await response.body?.cancel();
-					const data = null;
-					return ok({ data, headers: response.headers });
-				}
-
-				case "raw": {
-					const data = response;
-					return ok({ data, headers: response.headers });
-				}
-
-				case "stream": {
-					const data = response.body;
-					return ok({ data, headers: response.headers });
-				}
-
-				case "text": {
-					const data = await response.text();
-					return ok({ data, headers: response.headers });
-				}
-
-				case "arrayBuffer": {
-					const data = await response.arrayBuffer();
-					return ok({ data, headers: response.headers });
-				}
-
-				case "blob": {
-					const data = await response.blob();
-					return ok({ data, headers: response.headers });
-				}
-
-				case "formData": {
-					const data = await response.formData();
-					return ok({ data, headers: response.headers });
-				}
-			}
-		} catch (error) {
-			attempts += 1;
-
-			if (error instanceof Error) {
-				/** error instanceof DOMException */
-				if (
-					error.name === "TimeoutError" ||
-					/** Older implementations did not use "TimeoutError". */
-					timeoutSignal?.aborted
-				) {
-					return err(new TimeoutError(request, undefined, error));
-				}
-
-				/** error instanceof DOMException */
-				if (error.name === "AbortError") {
-					return err(new AbortError(request, undefined, error));
-				}
-
-				const retry = shouldRetry(error, attempts, retries);
-
-				if (retry != null) {
-					await wait(retry.delay, externalSignal ?? undefined);
-					continue;
-				}
-
-				if (error instanceof HttpError) {
-					return err(error);
-				}
-
-				if (isNetworkError(error)) {
-					return err(new NetworkError(request, undefined, error));
-				}
-			}
-
-			throw error;
-		}
-	}
+export interface RequestResponse<TData> {
+	data: TData;
+	headers: Headers;
 }
 
-/** ===============================================================================================
- * Errors.
- =============================================================================================== */
+type ResponseData<TResponseType extends ResponseType, TSchema> = TResponseType extends "json"
+	? TSchema extends StandardSchemaV1
+		? StandardSchemaV1.InferOutput<TSchema>
+		: unknown
+	: ResponseTypes[TResponseType];
 
-/** HttpError. */
-export class HttpError extends Error {
-	static readonly type = "HttpError";
-	request: Request;
-	response: Response;
+const safeMethods = new Set(["GET", "HEAD", "OPTIONS"]);
 
-	static is(error: unknown): error is HttpError {
-		if (error instanceof HttpError) {
-			return true;
-		}
+const retryableStatusCodes = new Set([408, 429, 500, 502, 503, 504]);
 
-		return error instanceof Error && error.name === HttpError.type;
-	}
+const errorBodyBytes = 4096;
 
-	constructor(
-		request: Request,
-		response: Response,
-		message = `${response.statusText} (${String(response.status)}) for ${request.method} ${request.url}`,
-		cause?: Error,
-	) {
-		super(message, { cause });
-
-		this.name = HttpError.type;
-		this.request = request;
-		this.response = response;
-	}
-}
-
-/** AbortError. */
-export class AbortError extends Error {
-	static readonly type = "AbortError";
-	request: Request;
-
-	static is(error: unknown): error is AbortError {
-		if (error instanceof AbortError) {
-			return true;
-		}
-
-		return error instanceof Error && error.name === AbortError.type;
-	}
-
-	constructor(
-		request: Request,
-		message = `Request aborted for ${request.method} ${request.url}`,
-		cause?: Error,
-	) {
-		super(message, { cause });
-
-		this.name = AbortError.type;
-		this.request = request;
-	}
-}
-
-/** TimeoutError. */
-export class TimeoutError extends Error {
-	static readonly type = "TimeoutError";
-	request: Request;
-
-	static is(error: unknown): error is TimeoutError {
-		if (error instanceof TimeoutError) {
-			return true;
-		}
-
-		return error instanceof Error && error.name === TimeoutError.type;
-	}
-
-	constructor(
-		request: Request,
-		message = `Request timed out for ${request.method} ${request.url}`,
-		cause?: Error,
-	) {
-		super(message, { cause });
-
-		this.name = TimeoutError.type;
-		this.request = request;
-	}
-}
-
-/** NetworkError. */
-export class NetworkError extends Error {
-	static readonly type = "NetworkError";
-	request: Request;
-
-	static is(error: unknown): error is NetworkError {
-		if (error instanceof NetworkError) {
-			return true;
-		}
-
-		return error instanceof Error && error.name === NetworkError.type;
-	}
-
-	constructor(
-		request: Request,
-		message = `Network error for ${request.method} ${request.url}`,
-		cause?: Error,
-	) {
-		super(message, { cause });
-
-		this.name = NetworkError.type;
-		this.request = request;
-	}
-}
-
-/** ===============================================================================================
- * Utilities.
- =============================================================================================== */
-
-function isJsonBody(body: unknown): body is JsonValue {
-	if (body === null) {
-		return true;
-	}
-
-	if (typeof body !== "object") {
-		return false;
-	}
-
-	/** BodyInit. */
-	if (
-		body instanceof ArrayBuffer ||
-		body instanceof Blob ||
-		body instanceof FormData ||
-		body instanceof URLSearchParams ||
-		body instanceof ReadableStream
-	) {
-		return false;
-	}
-
-	return true;
-}
-
-function backoff(attempts: number): number {
-	return 1000 * Math.pow(2, attempts - 1) * 0.3;
-}
+const maxRetryDelay = 60_000;
 
 /**
- * In rest apis, only `patch` and `post` are not idempotent.
- * However, in rpc apis, `delete` and `put` may have side-effects as well.
+ * Throws a `RequestError` subclass for errors at runtime, like an unreachable server or an error status. Invalid
+ * arguments, like a malformed url, throw as they are, because they are bugs.
  */
-const retryMethods = new Set<Uppercase<HttpMethod>>([
-	// "DELETE",
-	"GET",
-	"HEAD",
-	"OPTIONS",
-	// "PATCH",
-	// "POST",
-	// "PUT",
-	"TRACE",
-]);
+export async function request<
+	TResponseType extends ResponseType,
+	TSchema extends StandardSchemaV1 | undefined = undefined,
+>(
+	url: URL | string,
+	options: RequestOptions<TResponseType, TSchema>,
+): Promise<RequestResponse<ResponseData<TResponseType, TSchema>>> {
+	const prepared = prepareRequest(url, options);
+	const { callerSignal, method, timeout, href } = prepared;
+	const deadline = timeout === false ? Infinity : performance.now() + timeout;
+	const overall = createRequestSignal(callerSignal, timeout);
 
-const retryStatusCodes = new Set([
-	408, 413, 429, 500, 502, 503, 504, /** The following are cloudflare-specific status codes. */ 521,
-	522, 524,
-]);
+	try {
+		for (let attempt = 0; ; attempt++) {
+			const result = await executeAttempt(prepared, overall.signal);
+			if (!(result instanceof RequestError)) {
+				return result as RequestResponse<ResponseData<TResponseType, TSchema>>;
+			}
 
-const retryAfterStatusCodes = new Set([413, 429, 503]);
+			const delay = getRetryDelay(result, attempt, prepared.retries, deadline - performance.now());
+			if (delay == null) {
+				throw result;
+			}
 
-function getRetryAfterDelay(response: Response): number | null {
-	if (!retryAfterStatusCodes.has(response.status)) {
-		return null;
+			await wait(delay, overall.signal);
+		}
+	} catch (cause) {
+		if (callerSignal?.aborted === true) {
+			throw new AbortError({ cause: callerSignal.reason, method, url: href });
+		}
+		if (overall.signal.aborted) {
+			throw new TimeoutError({ cause, method, url: href });
+		}
+		throw cause;
+	} finally {
+		overall.dispose();
 	}
-
-	const retryAfter = response.headers.get("retry-after");
-
-	if (retryAfter == null) {
-		return null;
-	}
-
-	/** The `retry-after` header can be specified as a date, or in seconds. */
-	const seconds = Number(retryAfter);
-
-	if (!Number.isNaN(seconds)) {
-		return 1000 * seconds;
-	}
-
-	const timestamp = new Date(retryAfter).getTime();
-
-	if (!Number.isNaN(timestamp)) {
-		return timestamp - Date.now();
-	}
-
-	return null;
 }
 
-function shouldRetry(error: unknown, attempt: number, retries: number): { delay: number } | null {
-	if (attempt >= retries + 1) {
+type PreparedRequest = ReturnType<typeof prepareRequest>;
+
+function prepareRequest(
+	url: URL | string,
+	options: RequestOptions<ResponseType, StandardSchemaV1 | undefined>,
+) {
+	const {
+		attemptTimeout,
+		body: _body,
+		fetch = globalThis.fetch,
+		headers: _headers,
+		json,
+		method: _method = "get",
+		responseType,
+		retries = 0,
+		schema,
+		signal: callerSignal,
+		timeout = 10_000,
+		...init
+	} = options;
+
+	const method = _method.toUpperCase();
+	const href = String(url);
+	const headers = new Headers(_headers);
+
+	let body: BodyInit | null = _body ?? null;
+
+	if (json !== undefined) {
+		body = JSON.stringify(json);
+		if (!headers.has("content-type")) {
+			headers.set("content-type", "application/json");
+		}
+	}
+
+	if (responseType === "json" && !headers.has("accept")) {
+		headers.set("accept", "application/json");
+	}
+
+	/** A stream can only be sent once. */
+	const canRetry = safeMethods.has(method) && !(body instanceof ReadableStream);
+
+	return {
+		attemptTimeout,
+		callerSignal,
+		fetch,
+		href,
+		init: { ...init, body, headers, method },
+		method,
+		responseType: method === "HEAD" ? ("void" as const) : responseType,
+		retries: canRetry && retries > 0 ? retries : 0,
+		schema,
+		timeout,
+	};
+}
+
+/** Unlike AbortSignal.timeout(), this timer can be cleared as soon as the request or attempt ends. */
+function createRequestSignal(parent: AbortSignal | undefined, timeout: number | false | undefined) {
+	const controller = new AbortController();
+	const signal = parent == null ? controller.signal : AbortSignal.any([parent, controller.signal]);
+	const timer =
+		typeof timeout === "number"
+			? setTimeout(() => {
+					controller.abort(new DOMException("The operation timed out.", "TimeoutError"));
+				}, timeout)
+			: undefined;
+
+	return {
+		signal,
+		dispose() {
+			clearTimeout(timer);
+		},
+	};
+}
+
+type AttemptFailure = HttpError | NetworkError | TimeoutError;
+
+/** Return failures subject to retry policy. Throw terminal errors immediately. */
+async function executeAttempt(
+	prepared: PreparedRequest,
+	overall: AbortSignal,
+): Promise<RequestResponse<unknown> | AttemptFailure> {
+	const { attemptTimeout, fetch, href, init, method, responseType, schema } = prepared;
+	const attempt = createRequestSignal(overall, attemptTimeout);
+	const { signal } = attempt;
+	let phase: "fetch" | "decode" | "validate" = "fetch";
+
+	try {
+		signal.throwIfAborted();
+		const response = await fetch(href, { ...init, signal });
+
+		if (!response.ok) {
+			const body = await readStart(response, errorBodyBytes);
+			/** An attempt timeout only truncates the diagnostic body. Keep the status and retry-after. */
+			overall.throwIfAborted();
+			return new HttpError({ body, method, response, url: href });
+		}
+
+		phase = "decode";
+		let data = await readBody(response, responseType);
+		signal.throwIfAborted();
+
+		if (responseType === "json" && schema != null) {
+			phase = "validate";
+			const result = await validate(schema, data, signal);
+			if (result.issues != null) {
+				throw new ValidationError({ issues: result.issues, method, url: href });
+			}
+			data = result.value;
+		}
+
+		return { data, headers: response.headers };
+	} catch (cause) {
+		if (overall.aborted) {
+			throw cause;
+		}
+
+		const options = { cause, method, url: href };
+		if (signal.aborted) {
+			return new TimeoutError(options);
+		}
+		if (phase === "validate") {
+			throw cause;
+		}
+		if (isBunSocketTimeout(cause)) {
+			throw new TimeoutError(options);
+		}
+		if (isNetworkError(cause)) {
+			return new NetworkError(options);
+		}
+		if (phase === "decode") {
+			throw new ParseError(options);
+		}
+		throw cause;
+	} finally {
+		attempt.dispose();
+	}
+}
+
+async function readBody(response: Response, responseType: ResponseType): Promise<unknown> {
+	switch (responseType) {
+		case "void":
+			return discardBody(response);
+		case "bytes":
+			return new Uint8Array(await response.arrayBuffer());
+		case "text":
+			return response.text();
+		case "json": {
+			/** An empty body, like for http 204, has no json value. */
+			const text = await response.text();
+			return text === "" ? undefined : JSON.parse(text);
+		}
+	}
+}
+
+/** Standard Schema has no cancellation API. Stop waiting if the attempt ends. */
+function validate(schema: StandardSchemaV1, data: unknown, signal: AbortSignal) {
+	signal.throwIfAborted();
+	const validation = schema["~standard"].validate(data);
+	if ("then" in validation) {
+		return raceWithSignal(validation, signal);
+	}
+
+	signal.throwIfAborted();
+	return validation;
+}
+
+async function raceWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+	const controller = new AbortController();
+	try {
+		const aborted = new Promise<never>((_, reject) => {
+			signal.throwIfAborted();
+			signal.addEventListener(
+				"abort",
+				() => {
+					reject(signal.reason as Error);
+				},
+				{ signal: controller.signal },
+			);
+		});
+		return await Promise.race([aborted, promise]);
+	} finally {
+		controller.abort();
+	}
+}
+
+function getRetryDelay(
+	error: AttemptFailure,
+	attempt: number,
+	retries: number,
+	remaining: number,
+): number | null {
+	if (attempt >= retries) {
 		return null;
 	}
 
 	if (error instanceof HttpError) {
-		if (
-			retryMethods.has(error.request.method as Uppercase<HttpMethod>) &&
-			retryStatusCodes.has(error.response.status)
-		) {
-			const retryAfter = getRetryAfterDelay(error.response);
+		if (!retryableStatusCodes.has(error.status)) {
+			return null;
+		}
 
-			if (retryAfter != null) {
-				return { delay: retryAfter };
-			}
+		const retryAfter = parseRetryAfter(error.headers.get("retry-after"));
 
-			if (error.response.status === 413) {
-				return null;
-			}
-
-			return { delay: backoff(attempt) };
+		if (retryAfter != null) {
+			return retryAfter <= maxRetryDelay && retryAfter < remaining ? retryAfter : null;
 		}
 	}
 
-	if (isNetworkError(error)) {
-		return { delay: backoff(attempt) };
+	/** Up to 30% shorter, so that clients which failed together don't retry together. */
+	const delay = Math.min(300 * 2 ** attempt, maxRetryDelay) * (1 - Math.random() * 0.3);
+	return delay < remaining ? delay : null;
+}
+
+/** Either seconds or an http date. */
+function parseRetryAfter(value: string | null): number | null {
+	if (value == null) {
+		return null;
 	}
 
-	return null;
+	if (/^\d+$/.test(value)) {
+		return Number(value) * 1000;
+	}
+
+	const date = Date.parse(value);
+
+	return Number.isNaN(date) ? null : Math.max(date - Date.now(), 0);
 }
 
-export function getContentType(response: Response): string | null {
-	const contentTypeHeader = response.headers.get("content-type");
-
-	return contentTypeHeader?.split(";").at(0)?.trim() ?? null;
+/** Releases an unread body, so that its connection goes back to the pool. */
+async function discardBody(response: Response): Promise<void> {
+	try {
+		await response.body?.cancel();
+	} catch {
+		/** Already released. */
+	}
 }
 
-/** ===============================================================================================
- * Polyfills.
- *
- * @see {@link https://caniuse.com/mdn-api_abortsignal_any_static}
- * @see {@link https://caniuse.com/mdn-api_abortsignal_timeout_static}
- =============================================================================================== */
+/** Reads up to `bytes` of the body as text, and discards the rest. */
+async function readStart(response: Response, bytes: number): Promise<string> {
+	if (response.body == null) {
+		return "";
+	}
 
-if (!Object.prototype.hasOwnProperty.call(AbortSignal, "timeout")) {
-	AbortSignal.timeout = function timeout(ms: number): AbortSignal {
-		const controller = new AbortController();
+	const reader = response.body.getReader();
+	const chunks: Array<Uint8Array> = [];
+	let length = 0;
 
-		setTimeout(() => {
-			controller.abort(new DOMException("TimeoutError", "TimeoutError"));
-		}, ms);
-
-		return controller.signal;
-	};
-}
-
-if (!Object.prototype.hasOwnProperty.call(AbortSignal, "any")) {
-	AbortSignal.any = function any(signals: Array<AbortSignal>): AbortSignal {
-		const controller = new AbortController();
-
-		function onAbort(this: AbortSignal) {
-			controller.abort(this.reason);
-			cleanup();
-		}
-
-		function cleanup() {
-			for (const signal of signals) {
-				signal.removeEventListener("abort", onAbort);
-			}
-		}
-
-		for (const signal of signals) {
-			if (signal.aborted) {
-				controller.abort(signal.reason);
-				cleanup();
+	try {
+		while (length < bytes) {
+			const { done, value } = await reader.read();
+			if (done) {
 				break;
 			}
-
-			signal.addEventListener("abort", onAbort, { once: true });
+			chunks.push(value);
+			length += value.byteLength;
 		}
+	} catch {
+		/** The start of the body is only informational. */
+	} finally {
+		await reader.cancel().catch(() => undefined);
+	}
 
-		return controller.signal;
-	};
+	const data = new Uint8Array(Math.min(length, bytes));
+	let offset = 0;
+
+	for (const chunk of chunks) {
+		const part = chunk.subarray(0, data.length - offset);
+		data.set(part, offset);
+		offset += part.length;
+	}
+
+	return new TextDecoder().decode(data);
+}
+
+/** Works across realms, unlike `instanceof`, and in browsers without `Error.isError`. */
+function isTypeError(error: unknown): error is TypeError {
+	return (
+		Object.prototype.toString.call(error) === "[object Error]" &&
+		(error as Error).name === "TypeError"
+	);
+}
+
+/** Bun rejects with a `TypeError` with code `Timeout` when its socket idle timeout fires. */
+function isBunSocketTimeout(error: unknown): boolean {
+	return isTypeError(error) && "code" in error && error.code === "Timeout";
+}
+
+/** Bun sets these codes on the `TypeError`, Node.js on its `cause`, which is matched by message. */
+const networkErrorCodes = new Set([
+	"EAI_AGAIN",
+	"ECONNABORTED",
+	"ECONNREFUSED",
+	"ECONNRESET",
+	"EHOSTUNREACH",
+	"ENETUNREACH",
+	"ENOTFOUND",
+	"EPIPE",
+	"ETIMEDOUT",
+]);
+
+const networkErrorMessages = new Set([
+	"Failed to fetch",
+	"fetch failed",
+	"Network connection lost",
+	"network error",
+	"Network request failed",
+	"NetworkError when attempting to fetch resource.",
+	"terminated",
+	"The Internet connection appears to be offline.",
+]);
+
+/**
+ * Fetch rejects with a `TypeError` for network errors, but also for invalid requests, so match known codes and
+ * messages. Messages adapted from `is-network-error` (MIT).
+ *
+ * @see {@link https://github.com/sindresorhus/is-network-error}
+ */
+function isNetworkError(error: unknown): boolean {
+	if (!isTypeError(error)) {
+		return false;
+	}
+
+	if ("code" in error && typeof error.code === "string" && networkErrorCodes.has(error.code)) {
+		return true;
+	}
+
+	/** Safari also uses this message for other errors, which have a stack. */
+	if (error.message === "Load failed") {
+		return error.stack === undefined;
+	}
+
+	return (
+		networkErrorMessages.has(error.message) ||
+		error.message.startsWith("error sending request for url")
+	);
+}
+
+interface RequestErrorOptions {
+	cause?: unknown;
+	method: string;
+	url: string;
+}
+
+/** Removes credentials in the url, like `https://user:password@example.com`, which would end up in logs. */
+function redactUrl(url: string): string {
+	let parsed: URL;
+
+	try {
+		parsed = new URL(url, "https://example.invalid");
+	} catch {
+		return "[invalid URL]";
+	}
+
+	if (parsed.username === "" && parsed.password === "") {
+		return url;
+	}
+
+	parsed.username = "";
+	parsed.password = "";
+
+	return url.trimStart().startsWith("//") ? parsed.href.slice(parsed.protocol.length) : parsed.href;
+}
+
+export abstract class RequestError extends Error {
+	abstract override readonly name: string;
+	readonly method: string;
+	/** Without credentials. */
+	readonly url: string;
+
+	constructor(message: string, options: RequestErrorOptions) {
+		const url = redactUrl(options.url);
+		super(`${message} - ${options.method} ${url}`, { cause: options.cause });
+		this.method = options.method;
+		this.url = url;
+	}
+}
+
+/** The caller's `signal` aborted. */
+export class AbortError extends RequestError {
+	override readonly name = "AbortError";
+
+	constructor(options: RequestErrorOptions) {
+		super("Request aborted", options);
+	}
+}
+
+/** The request did not finish within its `timeout`, including retries, or its last attempt within the `attemptTimeout`. */
+export class TimeoutError extends RequestError {
+	override readonly name = "TimeoutError";
+
+	constructor(options: RequestErrorOptions) {
+		super("Request timed out", options);
+	}
+}
+
+/** The server could not be reached, or the connection dropped. */
+export class NetworkError extends RequestError {
+	override readonly name = "NetworkError";
+
+	constructor(options: RequestErrorOptions) {
+		super("Network error", options);
+	}
+}
+
+/** The response has an error status. `body` holds the start of the response body, the rest is discarded. */
+export class HttpError extends RequestError {
+	override readonly name = "HttpError";
+	readonly status: number;
+	readonly headers: Headers;
+	readonly body: string;
+
+	constructor(options: RequestErrorOptions & { body: string; response: Response }) {
+		const { body, response } = options;
+		super(`${String(response.status)} ${response.statusText}`, options);
+		this.status = response.status;
+		this.headers = response.headers;
+		this.body = body;
+	}
+}
+
+/** The response body is not valid, like malformed json. */
+export class ParseError extends RequestError {
+	override readonly name = "ParseError";
+
+	constructor(options: RequestErrorOptions) {
+		super("Invalid response body", options);
+	}
+}
+
+/** The response body does not match the `schema`. */
+export class ValidationError extends RequestError {
+	override readonly name = "ValidationError";
+	readonly issues: ReadonlyArray<StandardSchemaV1.Issue>;
+
+	constructor(options: RequestErrorOptions & { issues: ReadonlyArray<StandardSchemaV1.Issue> }) {
+		super("Unexpected response body", options);
+		this.issues = options.issues;
+	}
+}
+
+/** Gateway statuses, which mean that a service behind the server is not available. */
+const serviceUnavailableStatuses = new Set([502, 503, 504]);
+
+/** The service could not be reached or did not respond in time, so retrying later may succeed. */
+export function isServiceUnavailableError(error: unknown): boolean {
+	return (
+		error instanceof TimeoutError ||
+		error instanceof NetworkError ||
+		(error instanceof HttpError && serviceUnavailableStatuses.has(error.status))
+	);
 }
