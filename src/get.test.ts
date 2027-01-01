@@ -23,4 +23,17 @@ test("should return undefined for non-existing paths", () => {
 	assert.is(result, undefined);
 });
 
+test("only traverses own keys and supports literal dots", () => {
+	assert.is(get({}, "constructor.name"), undefined);
+	assert.is(get({ "one.two": 2 }, ["one.two"]), 2);
+	assert.is(get({ one: null }, "one.two"), undefined);
+});
+
+test("preserves empty segments and null leaves in both path formats", () => {
+	const obj = { "": { nested: { "": null } } };
+	assert.is(get(obj, ".nested."), null);
+	assert.is(get(obj, ["", "nested", ""]), null);
+	assert.is(get(obj, []), obj);
+});
+
 test.run();

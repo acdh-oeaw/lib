@@ -1,11 +1,14 @@
-export function pick<T extends object, K extends keyof T>(obj: T, keys: Array<K>): Pick<T, K> {
-	const o = {} as Pick<T, K>;
+import { writeOwn } from "./write-own.ts";
 
-	keys.forEach((key) => {
-		if (Object.prototype.hasOwnProperty.call(obj, key)) {
-			o[key] = obj[key];
+export function pick<T extends object, K extends keyof T>(
+	obj: T,
+	keys: ReadonlyArray<K>,
+): Pick<T, K> {
+	const copy = {} as Pick<T, K>;
+	for (const key of keys) {
+		if (Object.hasOwn(obj, key)) {
+			writeOwn(copy, key, obj[key]);
 		}
-	});
-
-	return o;
+	}
+	return copy;
 }

@@ -1,25 +1,22 @@
-export function set(
-	obj: Record<number | string, unknown>,
-	path: Array<number | string> | string,
-	value: unknown,
-): void {
-	const segments = Array.isArray(path) ? path : path.split(".");
+import { type Path, pathParent } from "./path.ts";
+import { writeOwn } from "./write-own.ts";
 
-	let o = obj;
-	let i = 0;
-
-	while (i < segments.length - 1) {
-		const segment = segments[i++]!;
-
-		if (!Object.hasOwn(o, segment)) {
-			const nextSegment = segments[i];
-			o[segment] = Number.isInteger(Number(nextSegment)) ? [] : {};
-		}
-
-		o = o[segment] as Record<number | string, unknown>;
+export function set(obj: Record<number | string, unknown>, path: Path, value: unknown): void {
+	if (typeof path === "string" && !path.includes(".")) {
+		setValue(obj, path, value);
+		return;
 	}
+	const keys = typeof path === "string" ? path.split(".") : path;
+	if (keys.length === 0) {
+		throw new TypeError("Expected a non-empty path.");
+	}
+	const parent = pathParent(obj, keys);
+	setValue(parent, keys[keys.length - 1]!, value);
+}
 
-	const segment = segments[i]!;
-
-	o[segment] = typeof value === "function" ? value(o[segment]) : value;
+function setValue(parent: Record<string | number, unknown>, key: string | number, value: unknown) {
+	if (typeof value === "function") {
+		value = value(Object.hasOwn(parent, key) ? parent[key] : undefined);
+	}
+	writeOwn(parent, key, value);
 }

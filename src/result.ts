@@ -1,45 +1,51 @@
-import { isThenable } from "./is-thenable.ts";
-
 export interface Ok<T> {
+	ok: true;
 	value: T;
 	error: null;
 }
 
 export interface Err<E> {
+	ok: false;
 	value: null;
 	error: E;
 }
 
-export type Result<T, E> = Ok<T> | Err<E>;
+export type Result<T, E = unknown> = Ok<T> | Err<E>;
 
 export function ok<T>(value: T): Ok<T> {
-	return { value, error: null };
+	return { ok: true, value, error: null };
 }
 
 export function err<E>(error: E): Err<E> {
-	return { value: null, error };
+	return { ok: false, value: null, error };
 }
 
 export function isOk<T, E>(result: Result<T, E>): result is Ok<T> {
-	return result.error == null;
+	return result.ok;
 }
 
 export function isErr<T, E>(result: Result<T, E>): result is Err<E> {
-	return result.error != null;
+	return !result.ok;
 }
 
 export type MaybePromise<T> = T | Promise<T>;
 
-export function result<T, E>(fn: () => Promise<T>): Promise<Result<T, E>>;
-export function result<T, E>(fn: () => T): Result<T, E>;
-export function result<T, E>(fn: () => MaybePromise<T>): MaybePromise<Result<T, E>> {
+/** Capture a synchronous throw. Use resultAsync for callbacks that can return a promise. */
+export function result<T>(
+	fn: () => T extends { then: (...args: never[]) => unknown } ? never : T,
+): Result<T> {
 	try {
-		const value = fn();
-		if (isThenable(value)) {
-			return value.then(ok).catch(err<E>);
-		}
-		return ok(value);
+		return ok(fn());
 	} catch (error) {
-		return err(error as E);
+		return err(error);
+	}
+}
+
+/** Capture both synchronous throws and rejections, including those from thenables. */
+export async function resultAsync<T>(fn: () => T): Promise<Result<Awaited<T>>> {
+	try {
+		return ok(await fn());
+	} catch (error) {
+		return err(error);
 	}
 }

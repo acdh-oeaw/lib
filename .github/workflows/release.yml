@@ -1,18 +1,25 @@
 name: Release
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-release
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: release
+  cancel-in-progress: false
 
 on:
   push:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
   release:
+    needs: ci
     name: Release
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
 
     permissions:
       contents: write
@@ -21,16 +28,16 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup pnpm and Node.js
-        uses: pnpm/setup@v3
+        uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3
         with:
           cache: true
           require-lockfile: true
 
       - name: Create release pull request or publish to npm
-        uses: changesets/action@v2
+        uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2
         with:
           commit-message: "build: version package"
           pr-title: "build: release new package version"

@@ -19,4 +19,17 @@ test("should create singleton", () => {
 	assert.is(service(), service());
 });
 
+test("caches null and undefined", () => {
+	for (const value of [null, undefined]) {
+		let calls = 0;
+		const get = singleton(() => {
+			calls++;
+			return value;
+		});
+		get();
+		get();
+		assert.is(calls, 1);
+	}
+});
+
 test.run();

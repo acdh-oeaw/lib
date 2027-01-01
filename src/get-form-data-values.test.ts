@@ -1,6 +1,7 @@
 import { suite } from "uvu";
 import * as assert from "uvu/assert";
 
+import { createFormData } from "./create-form-data.ts";
 import { getFormDataValues } from "./get-form-data-values.ts";
 
 const test = suite("getFormDataValues");
@@ -50,6 +51,28 @@ test("should handle arrays and objects", () => {
 	};
 
 	assert.equal(getFormDataValues(formData), expected);
+});
+
+test("round trips indexed fields and collects repeated names, including files", () => {
+	const form = createFormData({ items: [{ name: "one" }, { name: "two" }] });
+	form.append("items.0.tags", "red");
+	form.append("items.0.tags", "");
+	form.append("items.0.tags", "blue");
+	form.append("$ACTION_id", "ignore");
+	form.append("attachments", new File(["a"], "a.txt"));
+	form.append("attachments", new File(["b"], "b.txt"));
+	const result = getFormDataValues(form);
+	assert.equal(result["items"], [{ name: "one", tags: ["red", "blue"] }, { name: "two" }]);
+	assert.equal(result["attachments"], form.getAll("attachments"));
+});
+
+test("keeps special field names as data", () => {
+	const form = new FormData();
+	form.append("__proto__.note", "ok");
+	const result = getFormDataValues(form);
+	assert.is(Object.getPrototypeOf(result), Object.prototype);
+	assert.is(Object.hasOwn(result, "__proto__"), true);
+	assert.is(result["note"], undefined);
 });
 
 test.run();

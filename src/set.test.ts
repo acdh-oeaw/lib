@@ -48,4 +48,40 @@ test("should pass current value to setter function", () => {
 	assert.equal(obj, { one: { two: [1, 2, 3] } });
 });
 
+test("writes special names as own properties and skips inherited updater values", () => {
+	const target = {};
+	set(target, "__proto__.note", "ok");
+	set(target, "constructor.name", "own");
+	set(target, "toString", (old: unknown) => old ?? 42);
+	assert.is(Object.getPrototypeOf(target), Object.prototype);
+	assert.equal(Object.entries(target), [
+		["__proto__", { note: "ok" }],
+		["constructor", { name: "own" }],
+		["toString", 42],
+	]);
+	assert.throws(() => set(target, [], 1), TypeError);
+});
+
+test("bypasses inherited setters while preserving own setters", () => {
+	const proto = {
+		set value(_: number) {
+			throw new Error("inherited setter");
+		},
+	};
+	const target = Object.create(proto) as Record<string, unknown>;
+	set(target, "value", 1);
+	assert.is(target["value"], 1);
+	let written = 0;
+	set(
+		{
+			set value(n: number) {
+				written = n;
+			},
+		},
+		"value",
+		2,
+	);
+	assert.is(written, 2);
+});
+
 test.run();
