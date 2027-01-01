@@ -11,20 +11,11 @@ import type { Path } from "./path.ts";
  * ```
  */
 export function get(obj: Record<number | string, unknown>, path: Path): unknown {
-	let current: unknown = obj;
 	if (typeof path === "string") {
-		let start = 0;
-		let end = path.indexOf(".");
-		while (end !== -1) {
-			current = readOwn(current, path.slice(start, end));
-			if (current == null) {
-				return undefined;
-			}
-			start = end + 1;
-			end = path.indexOf(".", start);
-		}
-		return readOwn(current, path.slice(start));
+		return getDotted(obj, path);
 	}
+
+	let current: unknown = obj;
 	for (const key of path) {
 		if (current == null) {
 			return undefined;
@@ -32,6 +23,23 @@ export function get(obj: Record<number | string, unknown>, path: Path): unknown 
 		current = readOwn(current, key);
 	}
 	return current;
+}
+
+/** Scan one segment at a time so lookups can stop early without allocating a split array. */
+function getDotted(obj: object, path: string): unknown {
+	let current: unknown = obj;
+	let start = 0;
+	let dot = path.indexOf(".");
+	while (dot !== -1) {
+		current = readOwn(current, path.slice(start, dot));
+		if (current == null) {
+			return undefined;
+		}
+		start = dot + 1;
+		dot = path.indexOf(".", start);
+	}
+
+	return readOwn(current, path.slice(start));
 }
 
 function readOwn(obj: unknown, key: string | number): unknown {

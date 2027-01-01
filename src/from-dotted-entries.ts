@@ -15,11 +15,15 @@ export function fromDottedEntries(
 	return data;
 }
 
-export function createDottedRecord(): {
+interface DottedRecord {
 	data: Record<string, unknown>;
 	append: (name: string, value: unknown) => void;
-} {
+}
+
+/** Share one-pass construction between entry iterables and FormData.forEach. */
+export function createDottedRecord(): DottedRecord {
 	const data: Record<string, unknown> = {};
+	// Flat, unique names need neither collection.
 	let containers: Set<object> | undefined;
 	let repeated: Map<string, Array<unknown>> | undefined;
 
@@ -44,6 +48,7 @@ export function createDottedRecord(): {
 			return;
 		}
 
+		// Reject "user" after "user.name", but collect a second "user" value.
 		const first = parent[key];
 		if (typeof first === "object" && first !== null && containers?.has(first)) {
 			throw new TypeError(`Conflicting path: ${name}`);
@@ -55,5 +60,6 @@ export function createDottedRecord(): {
 		repeated.set(name, list);
 		parent[key] = list;
 	}
+
 	return { data, append };
 }
