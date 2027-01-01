@@ -1,7 +1,7 @@
 {
 	"$schema": "https://www.schemastore.org/package.json",
 	"name": "@acdh-oeaw/lib",
-	"version": "1.0.7",
+	"version": "2.0.0",
 	"license": "MIT",
 	"repository": {
 		"url": "https://github.com/acdh-oeaw/lib"
