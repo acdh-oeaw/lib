@@ -31,4 +31,11 @@ test("infers elements from the input without trusting a supplied type", () => {
 	}
 });
 
+test("requires a first element even when the array has a positive length", () => {
+	const sparse = new Array<string>(2);
+	sparse[1] = "second";
+	assert.not(isNonEmptyArray(sparse));
+	assert.ok(isNonEmptyArray([undefined]));
+});
+
 test.run();

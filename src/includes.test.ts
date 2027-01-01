@@ -1,5 +1,6 @@
 import { expectTypeOf } from "expect-type";
 import { suite } from "uvu";
+import * as assert from "uvu/assert";
 
 import { includes } from "./includes.ts";
 
@@ -31,6 +32,23 @@ test("narrows a match and keeps absent members possible", () => {
 	}
 	check("a");
 	check("b");
+});
+
+test("checks a narrowed value against another collection", () => {
+	const first: Array<"a" | "b"> = ["a"];
+	const second: Array<"a" | "b"> = ["b"];
+
+	function check(value: string) {
+		if (includes(first, value) && !includes(second, value)) {
+			expectTypeOf(value).not.toBeNever();
+			expectTypeOf(value).toExtend<"a" | "b">();
+			return value;
+		}
+		return undefined;
+	}
+
+	assert.is(check("a"), "a");
+	assert.is(check("b"), undefined);
 });
 
 test.run();

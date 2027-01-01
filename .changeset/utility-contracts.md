@@ -12,7 +12,7 @@
   `items.0.name`. Use `fromDottedEntries` for other entry iterables. Both reject conflicting paths
   in either order.
 - `groupBy` and `keyBy` return partial records. `isThenable` narrows to `PromiseLike<unknown>`.
-  `isNonEmptyArray` infers the element type from its input. `includes` and `isNonEmptyString` avoid
-  excluding valid values on a failed check.
+  `isNonEmptyArray` infers the element type from its input and requires an element at index zero.
+  `includes` and `isNonEmptyString` avoid excluding valid values on a failed check.
 - `isoDate` pads early UTC years, supports extended years and throws on invalid dates. A completed
   timer stays complete, and `singleton` caches nullish results.
