@@ -69,4 +69,16 @@ test("should throw when timeout is non-integer", () => {
 	});
 });
 
+test("cannot restart a completed timer", ({ clock }) => {
+	let calls = 0;
+	const timer = createTimer(() => {
+		calls++;
+	}, 20);
+	clock.tick(25);
+	timer.pause();
+	timer.resume();
+	clock.tick(25);
+	assert.is(calls, 1);
+});
+
 test.run();

@@ -10,7 +10,12 @@ test("should format date as yyyy-mm-dd", () => {
 });
 
 test("should format dates before 1000 as yyyy-mm-dd", () => {
-	assert.is(isoDate(new Date(Date.UTC(978, 8, 26))), "978-09-26");
+	assert.is(isoDate(new Date(Date.UTC(978, 8, 26))), "0978-09-26");
+});
+
+test("formats extended UTC years and rejects invalid dates", () => {
+	assert.is(isoDate(new Date("-000001-01-02T00:00:00Z")), "-000001-01-02");
+	assert.throws(() => isoDate(new Date(NaN)), RangeError);
 });
 
 test.run();

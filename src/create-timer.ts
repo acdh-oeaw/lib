@@ -7,10 +7,17 @@ export function createTimer(
 ): { pause: () => void; resume: () => void } {
 	assert(Number.isSafeInteger(delay) && delay > 0, "Delay must be positive integer.");
 
-	let timer: TimerId | null = setTimeout(callback, delay);
+	let completed = false;
+	let timer: TimerId | null = setTimeout(fire, delay);
 
 	let startedAt = performance.now();
 	let remaining = delay;
+
+	function fire() {
+		completed = true;
+		timer = null;
+		callback();
+	}
 
 	function pause() {
 		if (timer === null) {
@@ -23,11 +30,11 @@ export function createTimer(
 	}
 
 	function resume() {
-		if (timer !== null) {
+		if (completed || timer !== null) {
 			return;
 		}
 
-		timer = setTimeout(callback, remaining);
+		timer = setTimeout(fire, remaining);
 		startedAt = performance.now();
 	}
 
