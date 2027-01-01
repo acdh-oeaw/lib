@@ -342,6 +342,22 @@ errors("times out during async validation", async () => {
 	assert.instance(error, TimeoutError);
 });
 
+errors("honors cancellation inside a synchronous validator", async () => {
+	const { fetch } = createFetch(() => Response.json("ok"));
+	const controller = new AbortController();
+	const schema = v.pipe(
+		v.string(),
+		v.transform((value) => {
+			controller.abort();
+			return value;
+		}),
+	);
+	const error = await getError(
+		request(url, { fetch, schema, responseType: "json", signal: controller.signal }),
+	);
+	assert.instance(error, AbortError);
+});
+
 errors("honors caller cancellation during async validation", async () => {
 	const { fetch } = createFetch(() => Response.json("ok"));
 	const controller = new AbortController();

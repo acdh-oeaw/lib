@@ -276,14 +276,18 @@ async function readBody(response: Response, responseType: ResponseType): Promise
 }
 
 /** Standard Schema has no cancellation API. Stop waiting if the attempt ends. */
-async function validate(schema: StandardSchemaV1, data: unknown, signal: AbortSignal) {
+function validate(schema: StandardSchemaV1, data: unknown, signal: AbortSignal) {
 	signal.throwIfAborted();
 	const validation = schema["~standard"].validate(data);
-	if (!("then" in validation)) {
-		signal.throwIfAborted();
-		return validation;
+	if ("then" in validation) {
+		return raceWithSignal(validation, signal);
 	}
 
+	signal.throwIfAborted();
+	return validation;
+}
+
+async function raceWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
 	const controller = new AbortController();
 	try {
 		const aborted = new Promise<never>((_, reject) => {
@@ -296,7 +300,7 @@ async function validate(schema: StandardSchemaV1, data: unknown, signal: AbortSi
 				{ signal: controller.signal },
 			);
 		});
-		return await Promise.race([aborted, validation]);
+		return await Promise.race([aborted, promise]);
 	} finally {
 		controller.abort();
 	}
