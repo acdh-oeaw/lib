@@ -419,31 +419,19 @@ errors("throws an AbortError when the caller aborts", async () => {
 	assert.instance(error, AbortError);
 });
 
-errors("aborts without AbortSignal.any, which older browsers don't support", async () => {
-	const descriptor = Object.getOwnPropertyDescriptor(AbortSignal, "any");
-	assert.ok(descriptor);
-	// @ts-expect-error -- missing in older browsers
-	delete AbortSignal.any;
+errors("preserves the caller's abort reason during an active request", async () => {
+	const controller = new AbortController();
+	const promise = request(url, {
+		fetch: fetchUntilAborted,
+		responseType: "void",
+		signal: controller.signal,
+	});
+	const reason = new Error("Cancelled by caller");
+	controller.abort(reason);
 
-	try {
-		const controller = new AbortController();
-		const promise = request(url, {
-			fetch: fetchUntilAborted,
-			responseType: "void",
-			signal: controller.signal,
-		});
-		controller.abort();
-
-		const abortError = await getError(promise);
-		const timeoutError = await getError(
-			request(url, { fetch: fetchUntilAborted, responseType: "void", timeout: 10 }),
-		);
-
-		assert.instance(abortError, AbortError);
-		assert.instance(timeoutError, TimeoutError);
-	} finally {
-		Object.defineProperty(AbortSignal, "any", descriptor);
-	}
+	const error = await getError(promise);
+	assert.instance(error, AbortError);
+	assert.is((error as AbortError).cause, reason);
 });
 
 for (const code of [

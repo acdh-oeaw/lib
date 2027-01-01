@@ -18,5 +18,5 @@
 - Retries only safe methods and respects `retry-after`. Retryable statuses are 408, 429, 500, 502, 503 and 504.
   Support for retrying 413, 521, 522 and 524 has been removed
 - Error messages contain the method and url, without credentials
-- Works without `AbortSignal.any`, and detects network errors and timeouts in Bun
+- Uses `AbortSignal.any` to combine cancellation signals and detects network errors and timeouts in Bun
 - Adds `isServiceUnavailableError()`, for timeouts, network errors and gateway statuses

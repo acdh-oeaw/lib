@@ -176,20 +176,10 @@ function prepareRequest(
 	};
 }
 
-/** Combine a parent signal and a deadline without requiring AbortSignal.any. */
+/** Unlike AbortSignal.timeout(), this timer can be cleared as soon as the request or attempt ends. */
 function createRequestSignal(parent: AbortSignal | undefined, timeout: number | false | undefined) {
 	const controller = new AbortController();
-
-	function onAbort() {
-		controller.abort(parent?.reason);
-	}
-
-	if (parent?.aborted === true) {
-		onAbort();
-	} else {
-		parent?.addEventListener("abort", onAbort, { once: true });
-	}
-
+	const signal = parent == null ? controller.signal : AbortSignal.any([parent, controller.signal]);
 	const timer =
 		typeof timeout === "number"
 			? setTimeout(() => {
@@ -198,10 +188,9 @@ function createRequestSignal(parent: AbortSignal | undefined, timeout: number | 
 			: undefined;
 
 	return {
-		signal: controller.signal,
+		signal,
 		dispose() {
 			clearTimeout(timer);
-			parent?.removeEventListener("abort", onAbort);
 		},
 	};
 }
