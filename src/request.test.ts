@@ -26,7 +26,6 @@ type Handler = (request: Request) => Response;
 function createFetch(...handlers: Array<Handler>) {
 	const requests: Array<Request> = [];
 
-	// eslint-disable-next-line @typescript-eslint/require-await
 	async function fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
 		const request = new Request(input, init);
 		requests.push(request);

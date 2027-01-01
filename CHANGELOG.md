@@ -4,53 +4,72 @@
 
 ### Patch Changes
 
-- [#64](https://github.com/acdh-oeaw/lib/pull/64) [`081153a`](https://github.com/acdh-oeaw/lib/commit/081153a44729a9526d3a68f608b7d0adca4fe8bc) Thanks [@stefanprobst](https://github.com/stefanprobst)! - add warn util
+- [#64](https://github.com/acdh-oeaw/lib/pull/64)
+  [`081153a`](https://github.com/acdh-oeaw/lib/commit/081153a44729a9526d3a68f608b7d0adca4fe8bc)
+  Thanks [@stefanprobst](https://github.com/stefanprobst)! - add warn util
 
 ## 1.0.6
 
 ### Patch Changes
 
-- [#61](https://github.com/acdh-oeaw/lib/pull/61) [`9840615`](https://github.com/acdh-oeaw/lib/commit/9840615631e68e9d96637084afdc4515207d7821) Thanks [@stefanprobst](https://github.com/stefanprobst)! - add singleton
+- [#61](https://github.com/acdh-oeaw/lib/pull/61)
+  [`9840615`](https://github.com/acdh-oeaw/lib/commit/9840615631e68e9d96637084afdc4515207d7821)
+  Thanks [@stefanprobst](https://github.com/stefanprobst)! - add singleton
 
 ## 1.0.5
 
 ### Patch Changes
 
-- [#58](https://github.com/acdh-oeaw/lib/pull/58) [`5081359`](https://github.com/acdh-oeaw/lib/commit/5081359d7b93172babb4e6313308c67aae6a3376) Thanks [@stefanprobst](https://github.com/stefanprobst)! - add createFormData util
+- [#58](https://github.com/acdh-oeaw/lib/pull/58)
+  [`5081359`](https://github.com/acdh-oeaw/lib/commit/5081359d7b93172babb4e6313308c67aae6a3376)
+  Thanks [@stefanprobst](https://github.com/stefanprobst)! - add createFormData util
 
 ## 1.0.4
 
 ### Patch Changes
 
-- [#56](https://github.com/acdh-oeaw/lib/pull/56) [`83b2388`](https://github.com/acdh-oeaw/lib/commit/83b2388dddd360a38bab1ea7cbb9ef81cf97a99f) Thanks [@stefanprobst](https://github.com/stefanprobst)! - change error cause params order
+- [#56](https://github.com/acdh-oeaw/lib/pull/56)
+  [`83b2388`](https://github.com/acdh-oeaw/lib/commit/83b2388dddd360a38bab1ea7cbb9ef81cf97a99f)
+  Thanks [@stefanprobst](https://github.com/stefanprobst)! - change error cause params order
 
 ## 1.0.3
 
 ### Patch Changes
 
-- [#54](https://github.com/acdh-oeaw/lib/pull/54) [`261771f`](https://github.com/acdh-oeaw/lib/commit/261771f9b730101cc34ea1224f303f059623e1d2) Thanks [@stefanprobst](https://github.com/stefanprobst)! - fix: expose error types"
+- [#54](https://github.com/acdh-oeaw/lib/pull/54)
+  [`261771f`](https://github.com/acdh-oeaw/lib/commit/261771f9b730101cc34ea1224f303f059623e1d2)
+  Thanks [@stefanprobst](https://github.com/stefanprobst)! - fix: expose error types"
 
 ## 1.0.2
 
 ### Patch Changes
 
-- [#51](https://github.com/acdh-oeaw/lib/pull/51) [`feccada`](https://github.com/acdh-oeaw/lib/commit/feccadadfc7e1ea973bc4d2ec7bee75cf5dc479b) Thanks [@stefanprobst](https://github.com/stefanprobst)! - accept string as request url
+- [#51](https://github.com/acdh-oeaw/lib/pull/51)
+  [`feccada`](https://github.com/acdh-oeaw/lib/commit/feccadadfc7e1ea973bc4d2ec7bee75cf5dc479b)
+  Thanks [@stefanprobst](https://github.com/stefanprobst)! - accept string as request url
 
 ## 1.0.1
 
 ### Patch Changes
 
-- [#49](https://github.com/acdh-oeaw/lib/pull/49) [`18a4ee3`](https://github.com/acdh-oeaw/lib/commit/18a4ee3805d4ea05e6b72b5148d7ddab1914c448) Thanks [@stefanprobst](https://github.com/stefanprobst)! - make error type const
+- [#49](https://github.com/acdh-oeaw/lib/pull/49)
+  [`18a4ee3`](https://github.com/acdh-oeaw/lib/commit/18a4ee3805d4ea05e6b72b5148d7ddab1914c448)
+  Thanks [@stefanprobst](https://github.com/stefanprobst)! - make error type const
 
 ## 1.0.0
 
 ### Major Changes
 
-- [#40](https://github.com/acdh-oeaw/lib/pull/40) [`f441c7d`](https://github.com/acdh-oeaw/lib/commit/f441c7de6f06f3d791d2aafba1a7c62c53adb19d) Thanks [@stefanprobst](https://github.com/stefanprobst)! - return result type from request, improve errors
+- [#40](https://github.com/acdh-oeaw/lib/pull/40)
+  [`f441c7d`](https://github.com/acdh-oeaw/lib/commit/f441c7de6f06f3d791d2aafba1a7c62c53adb19d)
+  Thanks [@stefanprobst](https://github.com/stefanprobst)! - return result type from request,
+  improve errors
 
 ### Minor Changes
 
-- [#41](https://github.com/acdh-oeaw/lib/pull/41) [`363c3be`](https://github.com/acdh-oeaw/lib/commit/363c3be15fcff9641d50db26361e554e739bd953) Thanks [@stefanprobst](https://github.com/stefanprobst)! - add result utility:
+- [#41](https://github.com/acdh-oeaw/lib/pull/41)
+  [`363c3be`](https://github.com/acdh-oeaw/lib/commit/363c3be15fcff9641d50db26361e554e739bd953)
+  Thanks [@stefanprobst](https://github.com/stefanprobst)! - add result utility:
 
 ## 0.3.7
 

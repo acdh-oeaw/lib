@@ -27,11 +27,10 @@ export function debounce<TParams extends Array<unknown>, TThisContext>(
 	return function (this: TThisContext, ...params: TParams) {
 		lastCalledTimestamp = performance.now();
 
-		// eslint-disable-next-line @typescript-eslint/no-this-alias
+		// oxlint-disable-next-line typescript/no-this-alias
 		context = this;
 		args = params;
 
-		// eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
 		if (timer == null) {
 			timer = setTimeout(invoke, delay);
 		}

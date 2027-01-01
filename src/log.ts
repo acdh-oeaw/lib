@@ -1,5 +1,3 @@
-/* eslint-disable no-console */
-
 export const log = {
 	log(...messages: Array<unknown>): void {
 		console.log(...messages);

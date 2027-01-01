@@ -7,9 +7,7 @@ const test = suite("assert");
 
 test("should not throw when condition is true", () => {
 	assert.not.throws(() => {
-		// eslint-disable-next-line prefer-const
 		let one = 1;
-		// eslint-disable-next-line prefer-const
 		let two = 2;
 
 		a(one < two);
@@ -18,9 +16,7 @@ test("should not throw when condition is true", () => {
 
 test("should throw when condition is false", () => {
 	assert.throws(() => {
-		// eslint-disable-next-line prefer-const
 		let one = 1;
-		// eslint-disable-next-line prefer-const
 		let two = 2;
 
 		a(one === two);

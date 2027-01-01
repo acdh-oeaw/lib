@@ -3,7 +3,6 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
 		return false;
 	}
 
-	// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
 	const proto = Object.getPrototypeOf(value);
 
 	return proto === Object.prototype || proto === null;

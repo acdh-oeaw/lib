@@ -1,4 +1,4 @@
-import { install, type InstalledClock } from "@sinonjs/fake-timers";
+import { install, type Clock } from "@sinonjs/fake-timers";
 import { suite } from "uvu";
 import * as assert from "uvu/assert";
 
@@ -6,7 +6,7 @@ import { createTimer } from "./create-timer.ts";
 import { noop } from "./noop.ts";
 
 interface Context {
-	clock: InstalledClock;
+	clock: Clock;
 }
 
 const test = suite<Context>("createTimer");

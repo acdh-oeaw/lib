@@ -21,7 +21,6 @@ export function get(
 		const segment = segments[i++]!;
 
 		o = o[segment] as Record<number | string, unknown>;
-		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
 		if (o == null) {
 			break;
 		}

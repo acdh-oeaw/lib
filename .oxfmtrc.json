@@ -1,9 +1,25 @@
 {
 	"$schema": "./node_modules/oxfmt/configuration_schema.json",
-	"experimentalSortImports": {
-		"groups": [["side-effect"], ["builtin"], ["external"], ["internal", "subpath"], ["unknown"]]
+	"endOfLine": "lf",
+	"ignorePatterns": ["pnpm-lock.yaml", "pnpm-workspace.yaml", "/dist"],
+	"printWidth": 100,
+	"proseWrap": "always",
+	"semi": true,
+	"singleQuote": false,
+	"sortImports": {
+		"groups": [
+			"side_effect",
+			"builtin",
+			"external",
+			["internal", "subpath"],
+			["parent", "sibling", "index"],
+			"unknown"
+		]
 	},
-	"experimentalSortPackageJson": false,
-	"ignorePatterns": ["pnpm-workspace.yaml"],
+	"sortPackageJson": {
+		"sortScripts": true
+	},
+	"tabWidth": 2,
+	"trailingComma": "all",
 	"useTabs": true
 }

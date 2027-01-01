@@ -42,8 +42,8 @@ npm install @acdh-oeaw/lib
 - `promise`
 - `range`
 - `removeTrailingSlash`
-- `request`, `RequestError`, `AbortError`, `HttpError`, `NetworkError`, `ParseError`, `TimeoutError`,
-  `ValidationError`, `isServiceUnavailableError`
+- `request`, `RequestError`, `AbortError`, `HttpError`, `NetworkError`, `ParseError`,
+  `TimeoutError`, `ValidationError`, `isServiceUnavailableError`
 - `Result`, `err`, `ok`, `isErr`, `isOk`, `result`
 - `set`
 - `singleton`
