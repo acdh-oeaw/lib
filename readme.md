@@ -87,6 +87,16 @@ headers.get("location");
 - `retries` defaults to zero. GET, HEAD and OPTIONS can retry after network failures, attempt
   timeouts and HTTP 408, 429, 500, 502, 503 or 504. Stream bodies cannot be retried.
 
+`request` accepts the standard `RequestInit` options. Pass a custom `fetch` for options which only
+some runtimes support, such as `proxy` or `tls` in Bun:
+
+```ts
+await request("https://example.org/items", {
+	responseType: "json",
+	fetch: (input, init) => fetch(input, { ...init, proxy: "http://localhost:8080" }),
+});
+```
+
 Runtime failures throw a `RequestError` subclass. Inspect `HttpError.status`, `headers` and `body`
 (the first 4 KiB) for unsuccessful responses. `ParseError` indicates a decoding failure and
 `ValidationError.issues` describes schema mismatches. Cancellation raises `AbortError`.

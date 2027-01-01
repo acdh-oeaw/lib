@@ -30,6 +30,7 @@ interface BaseRequestOptions extends Omit<RequestInit, "body" | "method" | "sign
 	 * can use up the whole `timeout`, leaving no time for retries.
 	 */
 	attemptTimeout?: number;
+	/** Custom `fetch`, like a mock, or a wrapper which adds options specific to a runtime. */
 	fetch?: Fetch;
 	/**
 	 * Retries safe methods after network errors, attempt timeouts and http 408, 429, 500, 502, 503 and 504.
