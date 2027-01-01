@@ -16,6 +16,9 @@
 		".": "./dist/index.mjs"
 	},
 	"scripts": {
+		"bench": "node benchmarks/throughput.ts",
+		"bench:bun": "bun benchmarks/throughput.ts",
+		"bench:gc": "node --expose-gc benchmarks/gc.ts",
 		"build": "tsdown",
 		"changeset:add": "changeset add",
 		"changeset:status": "changeset status --verbose",

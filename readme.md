@@ -139,3 +139,8 @@ createPagination({ page: 5, pages: 10, edges: 1, neighbors: 1 });
 - `unreachable`
 - `wait`
 - `warn`
+
+## benchmarks
+
+See [object utility benchmarks](./benchmarks/readme.md) for local Node and Bun throughput checks and
+Node heap allocation measurements.
