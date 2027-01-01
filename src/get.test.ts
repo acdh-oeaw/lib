@@ -23,4 +23,10 @@ test("should return undefined for non-existing paths", () => {
 	assert.is(result, undefined);
 });
 
+test("only traverses own keys and supports literal dots", () => {
+	assert.is(get({}, "constructor.name"), undefined);
+	assert.is(get({ "one.two": 2 }, ["one.two"]), 2);
+	assert.is(get({ one: null }, "one.two"), undefined);
+});
+
 test.run();

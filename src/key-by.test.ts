@@ -1,3 +1,4 @@
+import { expectTypeOf } from "expect-type";
 import { suite } from "uvu";
 import * as assert from "uvu/assert";
 
@@ -52,6 +53,15 @@ test("should key by value and return Map", () => {
 		}),
 		expected,
 	);
+});
+
+test("indexes special keys and accounts for absent categories", () => {
+	const values: Array<{ id: "__proto__" | "other" }> = [{ id: "__proto__" }];
+	const indexed = keyBy(values, (item) => item.id);
+	expectTypeOf(indexed.other).toEqualTypeOf<(typeof values)[number] | undefined>();
+	assert.is(Object.getPrototypeOf(indexed), Object.prototype);
+	assert.is(Object.hasOwn(indexed, "__proto__"), true);
+	assert.is(indexed.__proto__, values[0]);
 });
 
 test.run();

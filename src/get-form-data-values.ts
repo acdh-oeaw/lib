@@ -1,21 +1,15 @@
-import { set } from "./set.ts";
+import { fromDottedEntries } from "./from-dotted-entries.ts";
 
-export function getFormDataValues(formData: FormData): unknown {
-	const data = {};
+export function getFormDataValues(formData: FormData): Record<string, unknown> {
+	return fromDottedEntries(fields(formData));
+}
 
-	for (const [key, value] of formData.entries()) {
-		/** Internally used by react server actions. */
-		if (key.startsWith("$ACTION_")) {
-			continue;
+function* fields(formData: FormData) {
+	for (const entry of formData) {
+		const [name, value] = entry;
+		/** Ignore React server action metadata and empty inputs. */
+		if (!name.startsWith("$ACTION_") && value !== "") {
+			yield entry;
 		}
-
-		/** Empty input field. */
-		if (value === "") {
-			continue;
-		}
-
-		set(data, key, value);
 	}
-
-	return data;
 }

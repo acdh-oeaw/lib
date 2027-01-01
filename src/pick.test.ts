@@ -12,4 +12,10 @@ test("should pick keys", () => {
 	assert.equal(pick(value, ["one", "three"]), expected);
 });
 
+test("picks special keys without changing the prototype", () => {
+	const copy = pick({ ["__proto__"]: { a: 1 } }, ["__proto__"]);
+	assert.is(Object.getPrototypeOf(copy), Object.prototype);
+	assert.is(Object.hasOwn(copy, "__proto__"), true);
+});
+
 test.run();

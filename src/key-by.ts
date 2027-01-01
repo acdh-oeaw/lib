@@ -1,15 +1,11 @@
+import { writeOwn } from "./path.ts";
+
 export function keyBy<T extends object, K extends number | string>(
 	values: ReadonlyArray<T>,
 	key: (value: T) => K,
-): Record<K, T> {
-	const map = {} as Record<K, T>;
-
-	values.forEach((value) => {
-		const id = key(value);
-
-		map[id] = value;
-	});
-
+): Partial<Record<K, T>> {
+	const map: Partial<Record<K, T>> = {};
+	values.forEach((value) => writeOwn(map, key(value), value));
 	return map;
 }
 

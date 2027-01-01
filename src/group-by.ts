@@ -1,28 +1,32 @@
-export function groupBy<T extends object, K extends number | string>(
+import { writeOwn } from "./path.ts";
+
+function forEachKey<T, K>(
 	values: ReadonlyArray<T>,
 	keys: (value: T) => Array<K> | K,
-): Record<K, Array<T>> {
-	const groups = {} as Record<K, Array<T>>;
-
-	function set(groups: Record<K, Array<T>>, id: K, value: T) {
-		if (!Object.prototype.hasOwnProperty.call(groups, id)) {
-			groups[id] = [value];
-		} else {
-			groups[id].push(value);
-		}
-	}
-
+	add: (id: K, value: T) => void,
+) {
 	values.forEach((value) => {
 		const ids = keys(value);
 		if (Array.isArray(ids)) {
-			ids.forEach((id) => {
-				set(groups, id, value);
-			});
+			ids.forEach((id) => add(id, value));
 		} else {
-			set(groups, ids, value);
+			add(ids, value);
 		}
 	});
+}
 
+export function groupBy<T extends object, K extends number | string>(
+	values: ReadonlyArray<T>,
+	keys: (value: T) => Array<K> | K,
+): Partial<Record<K, Array<T>>> {
+	const groups: Partial<Record<K, Array<T>>> = {};
+	forEachKey(values, keys, (id, value) => {
+		if (Object.hasOwn(groups, id)) {
+			groups[id]!.push(value);
+		} else {
+			writeOwn(groups, id, [value]);
+		}
+	});
 	return groups;
 }
 
@@ -31,25 +35,13 @@ export function groupByToMap<T extends object, K>(
 	keys: (value: T) => Array<K> | K,
 ): Map<K, Array<T>> {
 	const groups = new Map<K, Array<T>>();
-
-	function set(groups: Map<K, Array<T>>, id: K, value: T) {
-		if (!groups.has(id)) {
+	forEachKey(values, keys, (id, value) => {
+		const group = groups.get(id);
+		if (group) {
+			group.push(value);
+		} else {
 			groups.set(id, [value]);
-		} else {
-			groups.get(id)!.push(value);
-		}
-	}
-
-	values.forEach((value) => {
-		const ids = keys(value);
-		if (Array.isArray(ids)) {
-			ids.forEach((id) => {
-				set(groups, id, value);
-			});
-		} else {
-			set(groups, ids, value);
 		}
 	});
-
 	return groups;
 }

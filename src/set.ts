@@ -1,25 +1,14 @@
-export function set(
-	obj: Record<number | string, unknown>,
-	path: Array<number | string> | string,
-	value: unknown,
-): void {
-	const segments = Array.isArray(path) ? path : path.split(".");
+import { type Path, pathParent, segments, writeOwn } from "./path.ts";
 
-	let o = obj;
-	let i = 0;
-
-	while (i < segments.length - 1) {
-		const segment = segments[i++]!;
-
-		if (!Object.hasOwn(o, segment)) {
-			const nextSegment = segments[i];
-			o[segment] = Number.isInteger(Number(nextSegment)) ? [] : {};
-		}
-
-		o = o[segment] as Record<number | string, unknown>;
+export function set(obj: Record<number | string, unknown>, path: Path, value: unknown): void {
+	const keys = segments(path);
+	if (keys.length === 0) {
+		throw new TypeError("Expected a non-empty path.");
 	}
-
-	const segment = segments[i]!;
-
-	o[segment] = typeof value === "function" ? value(o[segment]) : value;
+	const parent = pathParent(obj, keys);
+	const key = keys[keys.length - 1]!;
+	if (typeof value === "function") {
+		value = value(Object.hasOwn(parent, key) ? parent[key] : undefined);
+	}
+	writeOwn(parent, key, value);
 }

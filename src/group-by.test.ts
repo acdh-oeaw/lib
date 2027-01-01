@@ -1,3 +1,4 @@
+import { expectTypeOf } from "expect-type";
 import { suite } from "uvu";
 import * as assert from "uvu/assert";
 
@@ -133,6 +134,16 @@ test("should group by multiple values and return Map", () => {
 		}),
 		expected,
 	);
+});
+
+test("groups special keys and accounts for absent categories", () => {
+	const values: Array<{ id: "__proto__" | "other" }> = [{ id: "__proto__" }, { id: "__proto__" }];
+	const groups = groupBy(values, (item) => item.id);
+	expectTypeOf(groups.other).toEqualTypeOf<typeof values | undefined>();
+	assert.is(Object.getPrototypeOf(groups), Object.prototype);
+	assert.is(Object.hasOwn(groups, "__proto__"), true);
+	assert.equal(groups.__proto__, values);
+	assert.is(groups.other, undefined);
 });
 
 test.run();
