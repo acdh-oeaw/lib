@@ -1,5 +1,3 @@
-import { writeOwn } from "./path.ts";
-
 function forEachKey<T, K>(
 	values: ReadonlyArray<T>,
 	keys: (value: T) => Array<K> | K,
@@ -19,15 +17,17 @@ export function groupBy<T extends object, K extends number | string>(
 	values: ReadonlyArray<T>,
 	keys: (value: T) => Array<K> | K,
 ): Partial<Record<K, Array<T>>> {
-	const groups: Partial<Record<K, Array<T>>> = {};
+	const groups: Partial<Record<K, Array<T>>> = Object.create(null);
 	forEachKey(values, keys, (id, value) => {
-		if (Object.hasOwn(groups, id)) {
-			groups[id]!.push(value);
+		const group = groups[id];
+		if (group) {
+			group.push(value);
 		} else {
-			writeOwn(groups, id, [value]);
+			groups[id] = [value];
 		}
 	});
-	return groups;
+	/** Populate without inherited setters, then return an ordinary object. */
+	return Object.setPrototypeOf(groups, Object.prototype);
 }
 
 export function groupByToMap<T extends object, K>(

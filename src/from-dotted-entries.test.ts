@@ -47,4 +47,30 @@ test("keeps literal property names and only treats canonical indices as array po
 	}
 });
 
+test("keeps supplied arrays intact across interleaved repetitions", () => {
+	const input = [1];
+	const record = fromDottedEntries([
+		["a.b", input],
+		["x", null],
+		["a.b", 2],
+		["x", 3],
+		["a.b", 4],
+		["x", 5],
+	]);
+	assert.equal(record, { a: { b: [[1], 2, 4] }, x: [null, 3, 5] });
+	assert.equal(input, [1]);
+});
+
+test("rejects descent into repeated values", () => {
+	assert.throws(
+		() =>
+			fromDottedEntries([
+				["a", 1],
+				["a", 2],
+				["a.0", 3],
+			]),
+		TypeError,
+	);
+});
+
 test.run();

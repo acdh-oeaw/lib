@@ -10,7 +10,7 @@ export * from "./create-url.ts";
 export * from "./create-url-search-params.ts";
 export * from "./debounce.ts";
 export * from "./ensure-array.ts";
-export * from "./from-dotted-entries.ts";
+export { fromDottedEntries } from "./from-dotted-entries.ts";
 export * from "./get.ts";
 export * from "./get-form-data-values.ts";
 export * from "./group-by.ts";

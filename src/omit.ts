@@ -4,7 +4,7 @@ export function omit<T extends object, K extends keyof T>(
 ): Omit<T, K> {
 	const copy = { ...obj };
 	for (const key of keys) {
-		Reflect.deleteProperty(copy, key);
+		delete copy[key];
 	}
 	return copy;
 }

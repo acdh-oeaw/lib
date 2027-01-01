@@ -1,4 +1,5 @@
-import { pathParent, writeOwn } from "./path.ts";
+import { pathParent } from "./path.ts";
+import { writeOwn } from "./write-own.ts";
 
 /**
  * Expand dotted names into nested records and indexed arrays.
@@ -7,26 +8,52 @@ import { pathParent, writeOwn } from "./path.ts";
 export function fromDottedEntries(
 	entries: Iterable<readonly [string, unknown]>,
 ): Record<string, unknown> {
-	const fields = new Map<string, Array<unknown>>();
+	const { data, append } = createDottedRecord();
 	for (const [name, value] of entries) {
-		const values = fields.get(name);
+		append(name, value);
+	}
+	return data;
+}
+
+export function createDottedRecord(): {
+	data: Record<string, unknown>;
+	append: (name: string, value: unknown) => void;
+} {
+	const data: Record<string, unknown> = {};
+	let containers: Set<object> | undefined;
+	let repeated: Map<string, Array<unknown>> | undefined;
+
+	function append(name: string, value: unknown) {
+		const values = repeated?.get(name);
 		if (values) {
 			values.push(value);
-		} else {
-			fields.set(name, [value]);
+			return;
 		}
-	}
 
-	const root = {};
-	const containers = new WeakSet<object>();
-	for (const [name, values] of fields) {
-		const path = name.split(".");
-		const parent = pathParent(root, path, containers);
-		const key = path[path.length - 1]!;
-		if (Object.hasOwn(parent, key)) {
+		let parent = data;
+		let key = name;
+		if (name.includes(".")) {
+			const path = name.split(".");
+			containers ??= new Set();
+			parent = pathParent(data, path, containers);
+			key = path[path.length - 1]!;
+		}
+
+		if (!Object.hasOwn(parent, key)) {
+			writeOwn(parent, key, value);
+			return;
+		}
+
+		const first = parent[key];
+		if (typeof first === "object" && first !== null && containers?.has(first)) {
 			throw new TypeError(`Conflicting path: ${name}`);
 		}
-		writeOwn(parent, key, values.length === 1 ? values[0] : values);
+
+		/** A supplied array is a single value. Only append to arrays created for repeats. */
+		const list = [first, value];
+		repeated ??= new Map();
+		repeated.set(name, list);
+		parent[key] = list;
 	}
-	return root;
+	return { data, append };
 }

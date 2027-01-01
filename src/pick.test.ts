@@ -18,4 +18,12 @@ test("picks special keys without changing the prototype", () => {
 	assert.is(Object.hasOwn(copy, "__proto__"), true);
 });
 
+test("keeps own symbols and skips inherited keys", () => {
+	const sym = Symbol();
+	const obj: { [sym]: number; toString(): string } = { [sym]: 42 };
+	const picked = pick(obj, [sym, "toString"] as const);
+	assert.is(picked[sym], 42);
+	assert.is(Object.hasOwn(picked, "toString"), false);
+});
+
 test.run();
