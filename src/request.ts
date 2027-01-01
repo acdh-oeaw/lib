@@ -24,16 +24,14 @@ type RequestBody =
 
 interface BaseRequestOptions extends Omit<RequestInit, "body" | "method" | "signal"> {
 	/**
-	 * Milliseconds for each attempt, including reading the body. Attempts which take longer are retried like network
-	 * errors. Without it, a server which does not respond uses up the whole `timeout`, so there is no time for retries.
+	 * Milliseconds for each attempt, including reading and validating the body. Without it, an unresponsive server
+	 * can use up the whole `timeout`, leaving no time for retries.
 	 */
 	attemptTimeout?: number;
 	fetch?: Fetch;
-	/** @default "get" */
-	method?: HttpMethod;
 	/**
-	 * Retries after network errors, attempts which exceed the `attemptTimeout`, and http 408, 429 and 5xx, for safe
-	 * methods only. Waits with exponential backoff, or as long as a `retry-after` header asks, if that fits within the
+	 * Retries safe methods after network errors, attempt timeouts and http 408, 429, 500, 502, 503 and 504.
+	 * Waits with exponential backoff, or as long as a `retry-after` header asks, if that fits within the
 	 * `timeout` and is at most a minute.
 	 *
 	 * @default 0
@@ -41,7 +39,7 @@ interface BaseRequestOptions extends Omit<RequestInit, "body" | "method" | "sign
 	retries?: number;
 	signal?: AbortSignal;
 	/**
-	 * Milliseconds for the whole request, including retries and reading the body.
+	 * Milliseconds for the whole request, including retries, reading and validating the body.
 	 *
 	 * @default 10_000
 	 */
@@ -52,7 +50,8 @@ export type RequestOptions<
 	TResponseType extends ResponseType = ResponseType,
 	TSchema extends StandardSchemaV1 | undefined = undefined,
 > = BaseRequestOptions &
-	RequestBody & {
+	RequestBody &
+	({ method?: Exclude<HttpMethod, "head"> } | { method: "head"; responseType: "void" }) & {
 		responseType: TResponseType;
 		/** Validates a json response body, with any [Standard Schema](https://standardschema.dev), like valibot or zod. */
 		schema?: TResponseType extends "json" ? TSchema : never;
@@ -203,8 +202,8 @@ export async function request<
 				}
 
 				const errorBody = await readStart(response, errorBodyBytes);
-				/** `readStart` ignores errors, so a timeout or abort while reading would otherwise become an `HttpError`. */
-				attemptSignal.throwIfAborted();
+				/** An attempt timeout only truncates the diagnostic body. Keep the status and retry-after. */
+				signal.throwIfAborted();
 				failure = new HttpError({ body: errorBody, method, response, url: href });
 			} catch (error) {
 				if (error instanceof ParseError || error instanceof ValidationError) {
@@ -278,13 +277,40 @@ export async function request<
 			return data;
 		}
 
-		const result = await schema["~standard"].validate(data);
+		const result = await validate(schema, data, attemptSignal);
 
 		if (result.issues != null) {
 			throw new ValidationError({ issues: result.issues, method, url: href });
 		}
 
 		return result.value;
+	}
+}
+
+/** Standard Schema has no cancellation API. Stop waiting if the attempt ends. */
+async function validate(schema: StandardSchemaV1, data: unknown, signal: AbortSignal) {
+	signal.throwIfAborted();
+	const validation = schema["~standard"].validate(data);
+	if (!("then" in validation)) {
+		signal.throwIfAborted();
+		return validation;
+	}
+
+	const controller = new AbortController();
+	try {
+		const aborted = new Promise<never>((_, reject) => {
+			signal.throwIfAborted();
+			signal.addEventListener(
+				"abort",
+				() => {
+					reject(signal.reason as Error);
+				},
+				{ signal: controller.signal },
+			);
+		});
+		return await Promise.race([aborted, validation]);
+	} finally {
+		controller.abort();
 	}
 }
 
@@ -465,10 +491,9 @@ function redactUrl(url: string): string {
 	let parsed: URL;
 
 	try {
-		parsed = new URL(url);
+		parsed = new URL(url, "https://example.invalid");
 	} catch {
-		/** Relative urls have no credentials. */
-		return url;
+		return "[invalid URL]";
 	}
 
 	if (parsed.username === "" && parsed.password === "") {
@@ -478,7 +503,7 @@ function redactUrl(url: string): string {
 	parsed.username = "";
 	parsed.password = "";
 
-	return parsed.href;
+	return url.trimStart().startsWith("//") ? parsed.href.slice(parsed.protocol.length) : parsed.href;
 }
 
 export abstract class RequestError extends Error {

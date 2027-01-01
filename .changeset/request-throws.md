@@ -11,10 +11,12 @@
   rest of the body is discarded, so that the connection goes back to the pool
 - `schema` validates a json response body with any Standard Schema, like valibot or zod
 - `json` sends a json body. `body` only accepts `BodyInit`
-- `responseType` is `"bytes"`, `"json"`, `"text"` or `"void"`. An empty json body returns `undefined`
-- `timeout` is for the whole request, including retries and reading the body
+- `responseType` is `"bytes"`, `"json"`, `"text"` or `"void"`. An empty json body returns `undefined`.
+  Use `"void"` for HEAD requests
+- `timeout` is for the whole request, including retries, reading and validating the body
 - `attemptTimeout` is for each attempt, and retries those which take longer
-- Retries only safe methods, and respects `retry-after`
+- Retries only safe methods and respects `retry-after`. Retryable statuses are 408, 429, 500, 502, 503 and 504.
+  Support for retrying 413, 521, 522 and 524 has been removed
 - Error messages contain the method and url, without credentials
 - Works without `AbortSignal.any`, and detects network errors and timeouts in Bun
 - Adds `isServiceUnavailableError()`, for timeouts, network errors and gateway statuses

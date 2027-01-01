@@ -66,6 +66,20 @@ function createResponse(text: string, init?: ResponseInit) {
 	return { response: new Response(body, init), state };
 }
 
+const pendingValidation = new Promise<string>(() => {
+	/** Never settles. */
+});
+
+function stalledBody(signal: AbortSignal): ReadableStream<Uint8Array> {
+	return new ReadableStream({
+		start(controller) {
+			signal.addEventListener("abort", () => {
+				controller.error(signal.reason);
+			});
+		},
+	});
+}
+
 /** Settles only when aborted. */
 function fetchUntilAborted(_input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
 	return new Promise((_resolve, reject) => {
@@ -240,6 +254,16 @@ test("discards the body for responseType void", async () => {
 	assert.ok(state.isCancelled);
 });
 
+test("only accepts void for HEAD", async () => {
+	const { fetch } = createFetch(() => new Response(null));
+	const response = await request(url, { fetch, method: "head", responseType: "void" });
+	expectTypeOf(response.data).toEqualTypeOf<undefined>();
+	assert.is(response.data, undefined);
+
+	// @ts-expect-error -- HEAD responses have no body
+	await request(url, { fetch, method: "head", responseType: "text" });
+});
+
 test.run();
 
 /* ================================================================================================
@@ -290,16 +314,46 @@ errors("leaves out credentials in the url", async () => {
 	assert.is((error as HttpError).url, "https://example.com/api");
 });
 
+errors("redacts credentials in protocol-relative urls", async () => {
+	const fetch = () => Promise.resolve(new Response(null, { status: 401 }));
+	const error = await getError(
+		request("//user:secret@example.com/api", { fetch, responseType: "void" }),
+	);
+	assert.is((error as HttpError).url, "//example.com/api");
+	assert.is((error as HttpError).message.includes("secret"), false);
+});
+
+errors("times out during async validation", async () => {
+	const { fetch } = createFetch(() => Response.json("ok"));
+	const schema = v.pipeAsync(
+		v.string(),
+		v.transformAsync(() => pendingValidation),
+	);
+	const error = await getError(request(url, { fetch, schema, responseType: "json", timeout: 10 }));
+	assert.instance(error, TimeoutError);
+});
+
+errors("honors caller cancellation during async validation", async () => {
+	const { fetch } = createFetch(() => Response.json("ok"));
+	const controller = new AbortController();
+	const schema = v.pipeAsync(
+		v.string(),
+		v.transformAsync((value) => {
+			queueMicrotask(() => {
+				controller.abort();
+			});
+			return Promise.resolve(value);
+		}),
+	);
+	const error = await getError(
+		request(url, { fetch, schema, responseType: "json", signal: controller.signal }),
+	);
+	assert.instance(error, AbortError);
+});
+
 errors("throws a TimeoutError when the timeout fires while reading the body", async () => {
 	const { fetch } = createFetch((request) => {
-		const body = new ReadableStream({
-			start(controller) {
-				request.signal.addEventListener("abort", () => {
-					controller.error(request.signal.reason);
-				});
-			},
-		});
-		return new Response(body);
+		return new Response(stalledBody(request.signal));
 	});
 
 	const error = await getError(request(url, { fetch, responseType: "text", timeout: 10 }));
@@ -309,14 +363,7 @@ errors("throws a TimeoutError when the timeout fires while reading the body", as
 
 errors("throws a TimeoutError when the timeout fires while reading an error body", async () => {
 	const { fetch } = createFetch((request) => {
-		const body = new ReadableStream({
-			start(controller) {
-				request.signal.addEventListener("abort", () => {
-					controller.error(request.signal.reason);
-				});
-			},
-		});
-		return new Response(body, { status: 503 });
+		return new Response(stalledBody(request.signal), { status: 503 });
 	});
 
 	const error = await getError(request(url, { fetch, responseType: "void", timeout: 10 }));
@@ -554,14 +601,7 @@ retries("retries attempts that time out, with a new signal", async () => {
 retries("retries attempts that time out while reading the body", async () => {
 	const { fetch, requests } = createFetch(
 		(request) => {
-			const body = new ReadableStream({
-				start(controller) {
-					request.signal.addEventListener("abort", () => {
-						controller.error(request.signal.reason);
-					});
-				},
-			});
-			return new Response(body);
+			return new Response(stalledBody(request.signal));
 		},
 		() => new Response("ok"),
 	);
@@ -573,6 +613,42 @@ retries("retries attempts that time out while reading the body", async () => {
 		retries: 1,
 	});
 
+	assert.is(response.data, "ok");
+	assert.is(requests.length, 2);
+});
+
+for (const status of [404, 429]) {
+	retries(`keeps http ${String(status)} retry policy when the error body times out`, async () => {
+		const { fetch, requests } = createFetch((request) => {
+			return new Response(stalledBody(request.signal), {
+				status,
+				headers: status === 429 ? { "retry-after": "120" } : {},
+			});
+		});
+		const error = await getError(
+			request(url, { attemptTimeout: 10, fetch, responseType: "void", retries: 1 }),
+		);
+		assert.instance(error, HttpError);
+		assert.is((error as HttpError).status, status);
+		assert.is(requests.length, 1);
+	});
+}
+
+retries("retries when async validation exceeds the attempt timeout", async () => {
+	const { fetch, requests } = createFetch(() => Response.json("ok"));
+	const schema = v.pipeAsync(
+		v.string(),
+		v.transformAsync((value) =>
+			requests.length === 1 ? pendingValidation : Promise.resolve(value),
+		),
+	);
+	const response = await request(url, {
+		fetch,
+		schema,
+		responseType: "json",
+		attemptTimeout: 10,
+		retries: 1,
+	});
 	assert.is(response.data, "ok");
 	assert.is(requests.length, 2);
 });
