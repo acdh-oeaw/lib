@@ -1,5 +1,7 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 
+import { wait } from "./wait.ts";
+
 export type HttpMethod = "delete" | "get" | "head" | "options" | "patch" | "post" | "put";
 
 interface ResponseTypes {
@@ -87,6 +89,44 @@ export async function request<
 	url: URL | string,
 	options: RequestOptions<TResponseType, TSchema>,
 ): Promise<RequestResponse<ResponseData<TResponseType, TSchema>>> {
+	const prepared = prepareRequest(url, options);
+	const { callerSignal, method, timeout, href } = prepared;
+	const deadline = timeout === false ? Infinity : performance.now() + timeout;
+	const overall = createRequestSignal(callerSignal, timeout);
+
+	try {
+		for (let attempt = 0; ; attempt++) {
+			const result = await executeAttempt(prepared, overall.signal);
+			if (!(result instanceof RequestError)) {
+				return result as RequestResponse<ResponseData<TResponseType, TSchema>>;
+			}
+
+			const delay = getRetryDelay(result, attempt, prepared.retries, deadline - performance.now());
+			if (delay == null) {
+				throw result;
+			}
+
+			await wait(delay, overall.signal);
+		}
+	} catch (cause) {
+		if (callerSignal?.aborted === true) {
+			throw new AbortError({ cause: callerSignal.reason, method, url: href });
+		}
+		if (overall.signal.aborted) {
+			throw new TimeoutError({ cause, method, url: href });
+		}
+		throw cause;
+	} finally {
+		overall.dispose();
+	}
+}
+
+type PreparedRequest = ReturnType<typeof prepareRequest>;
+
+function prepareRequest(
+	url: URL | string,
+	options: RequestOptions<ResponseType, StandardSchemaV1 | undefined>,
+) {
 	const {
 		attemptTimeout,
 		body: _body,
@@ -119,171 +159,130 @@ export async function request<
 		headers.set("accept", "application/json");
 	}
 
-	const startedAt = performance.now();
-	/** Combines the caller's signal and the timeout without `AbortSignal.any`, which older browsers don't support. */
+	/** A stream can only be sent once. */
+	const canRetry = safeMethods.has(method) && !(body instanceof ReadableStream);
+
+	return {
+		attemptTimeout,
+		callerSignal,
+		fetch,
+		href,
+		init: { ...init, body, headers, method },
+		method,
+		responseType: method === "HEAD" ? ("void" as const) : responseType,
+		retries: canRetry && retries > 0 ? retries : 0,
+		schema,
+		timeout,
+	};
+}
+
+/** Combine a parent signal and a deadline without requiring AbortSignal.any. */
+function createRequestSignal(parent: AbortSignal | undefined, timeout: number | false | undefined) {
 	const controller = new AbortController();
-	const { signal } = controller;
+
+	function onAbort() {
+		controller.abort(parent?.reason);
+	}
+
+	if (parent?.aborted === true) {
+		onAbort();
+	} else {
+		parent?.addEventListener("abort", onAbort, { once: true });
+	}
 
 	const timer =
-		timeout !== false
+		typeof timeout === "number"
 			? setTimeout(() => {
 					controller.abort(new DOMException("The operation timed out.", "TimeoutError"));
 				}, timeout)
 			: undefined;
 
-	function onCallerAbort() {
-		controller.abort(callerSignal?.reason);
-	}
+	return {
+		signal: controller.signal,
+		dispose() {
+			clearTimeout(timer);
+			parent?.removeEventListener("abort", onAbort);
+		},
+	};
+}
 
-	if (callerSignal?.aborted === true) {
-		onCallerAbort();
-	} else {
-		callerSignal?.addEventListener("abort", onCallerAbort, { once: true });
-	}
+type AttemptFailure = HttpError | NetworkError | TimeoutError;
 
-	/** A stream can only be sent once. */
-	const canRetry = safeMethods.has(method) && !(body instanceof ReadableStream);
-
-	function toRequestError(error: unknown, attemptSignal?: AbortSignal) {
-		const options = { cause: error, method, url: href };
-
-		if (callerSignal?.aborted === true) {
-			return new AbortError({ ...options, cause: callerSignal.reason });
-		}
-
-		/** Otherwise only the timeouts abort the signals. */
-		if (signal.aborted || attemptSignal?.aborted === true || isBunSocketTimeout(error)) {
-			return new TimeoutError(options);
-		}
-
-		if (isNetworkError(error)) {
-			return new NetworkError(options);
-		}
-
-		return null;
-	}
+/** Return failures subject to retry policy. Throw terminal errors immediately. */
+async function executeAttempt(
+	prepared: PreparedRequest,
+	overall: AbortSignal,
+): Promise<RequestResponse<unknown> | AttemptFailure> {
+	const { attemptTimeout, fetch, href, init, method, responseType, schema } = prepared;
+	const attempt = createRequestSignal(overall, attemptTimeout);
+	const { signal } = attempt;
+	let phase: "fetch" | "decode" | "validate" = "fetch";
 
 	try {
-		for (let attempt = 0; ; attempt++) {
-			let failure: HttpError | NetworkError | TimeoutError;
+		signal.throwIfAborted();
+		const response = await fetch(href, { ...init, signal });
 
-			const attemptController = new AbortController();
-			const { signal: attemptSignal } = attemptController;
-
-			const attemptTimer =
-				attemptTimeout != null
-					? setTimeout(() => {
-							attemptController.abort(new DOMException("The attempt timed out.", "TimeoutError"));
-						}, attemptTimeout)
-					: undefined;
-
-			function onAbort() {
-				attemptController.abort(signal.reason);
-			}
-
-			if (signal.aborted) {
-				onAbort();
-			} else {
-				signal.addEventListener("abort", onAbort, { once: true });
-			}
-
-			try {
-				const response = await fetch(href, {
-					...init,
-					body,
-					headers,
-					method,
-					signal: attemptSignal,
-				});
-
-				if (response.ok) {
-					const data = await readBody(response, attemptSignal);
-					return { data: data as ResponseData<TResponseType, TSchema>, headers: response.headers };
-				}
-
-				const errorBody = await readStart(response, errorBodyBytes);
-				/** An attempt timeout only truncates the diagnostic body. Keep the status and retry-after. */
-				signal.throwIfAborted();
-				failure = new HttpError({ body: errorBody, method, response, url: href });
-			} catch (error) {
-				if (error instanceof ParseError || error instanceof ValidationError) {
-					throw error;
-				}
-
-				const requestError = toRequestError(error, attemptSignal);
-
-				if (requestError == null) {
-					throw error;
-				}
-
-				const isAttemptTimeout =
-					requestError instanceof TimeoutError && attemptSignal.aborted && !signal.aborted;
-
-				if (!(requestError instanceof NetworkError) && !isAttemptTimeout) {
-					throw requestError;
-				}
-
-				failure = requestError;
-			} finally {
-				clearTimeout(attemptTimer);
-				signal.removeEventListener("abort", onAbort);
-			}
-
-			const delay = attempt < retries && canRetry ? getRetryDelay(failure, attempt) : null;
-			const remaining = timeout !== false ? timeout - (performance.now() - startedAt) : Infinity;
-
-			if (delay == null || delay >= remaining) {
-				throw failure;
-			}
-
-			try {
-				await sleep(delay, signal);
-			} catch (error) {
-				throw toRequestError(error) ?? (error as Error);
-			}
+		if (!response.ok) {
+			const body = await readStart(response, errorBodyBytes);
+			/** An attempt timeout only truncates the diagnostic body. Keep the status and retry-after. */
+			overall.throwIfAborted();
+			return new HttpError({ body, method, response, url: href });
 		}
+
+		phase = "decode";
+		let data = await readBody(response, responseType);
+		signal.throwIfAborted();
+
+		if (responseType === "json" && schema != null) {
+			phase = "validate";
+			const result = await validate(schema, data, signal);
+			if (result.issues != null) {
+				throw new ValidationError({ issues: result.issues, method, url: href });
+			}
+			data = result.value;
+		}
+
+		return { data, headers: response.headers };
+	} catch (cause) {
+		if (overall.aborted) {
+			throw cause;
+		}
+
+		const options = { cause, method, url: href };
+		if (signal.aborted) {
+			return new TimeoutError(options);
+		}
+		if (phase === "validate") {
+			throw cause;
+		}
+		if (isBunSocketTimeout(cause)) {
+			throw new TimeoutError(options);
+		}
+		if (isNetworkError(cause)) {
+			return new NetworkError(options);
+		}
+		if (phase === "decode") {
+			throw new ParseError(options);
+		}
+		throw cause;
 	} finally {
-		clearTimeout(timer);
-		callerSignal?.removeEventListener("abort", onCallerAbort);
+		attempt.dispose();
 	}
+}
 
-	async function readBody(response: Response, attemptSignal: AbortSignal): Promise<unknown> {
-		if (responseType === "void" || method === "HEAD") {
-			await discardBody(response);
-			return undefined;
+async function readBody(response: Response, responseType: ResponseType): Promise<unknown> {
+	switch (responseType) {
+		case "void":
+			return discardBody(response);
+		case "bytes":
+			return new Uint8Array(await response.arrayBuffer());
+		case "text":
+			return response.text();
+		case "json": {
+			/** An empty body, like for http 204, has no json value. */
+			const text = await response.text();
+			return text === "" ? undefined : JSON.parse(text);
 		}
-
-		let data: unknown;
-
-		try {
-			if (responseType === "bytes") {
-				data = new Uint8Array(await response.arrayBuffer());
-			} else if (responseType === "text") {
-				data = await response.text();
-			} else {
-				/** An empty body, like for http 204, has no json value. */
-				const text = await response.text();
-				data = text === "" ? undefined : JSON.parse(text);
-			}
-		} catch (error) {
-			if (toRequestError(error, attemptSignal) != null) {
-				throw error;
-			}
-
-			throw new ParseError({ cause: error, method, url: href });
-		}
-
-		if (responseType !== "json" || schema == null) {
-			return data;
-		}
-
-		const result = await validate(schema, data, attemptSignal);
-
-		if (result.issues != null) {
-			throw new ValidationError({ issues: result.issues, method, url: href });
-		}
-
-		return result.value;
 	}
 }
 
@@ -315,9 +314,15 @@ async function validate(schema: StandardSchemaV1, data: unknown, signal: AbortSi
 }
 
 function getRetryDelay(
-	error: HttpError | NetworkError | TimeoutError,
+	error: AttemptFailure,
 	attempt: number,
+	retries: number,
+	remaining: number,
 ): number | null {
+	if (attempt >= retries) {
+		return null;
+	}
+
 	if (error instanceof HttpError) {
 		if (!retryableStatusCodes.has(error.status)) {
 			return null;
@@ -326,12 +331,13 @@ function getRetryDelay(
 		const retryAfter = parseRetryAfter(error.headers.get("retry-after"));
 
 		if (retryAfter != null) {
-			return retryAfter <= maxRetryDelay ? retryAfter : null;
+			return retryAfter <= maxRetryDelay && retryAfter < remaining ? retryAfter : null;
 		}
 	}
 
 	/** Up to 30% shorter, so that clients which failed together don't retry together. */
-	return Math.min(300 * 2 ** attempt, maxRetryDelay) * (1 - Math.random() * 0.3);
+	const delay = Math.min(300 * 2 ** attempt, maxRetryDelay) * (1 - Math.random() * 0.3);
+	return delay < remaining ? delay : null;
 }
 
 /** Either seconds or an http date. */
@@ -347,28 +353,6 @@ function parseRetryAfter(value: string | null): number | null {
 	const date = Date.parse(value);
 
 	return Number.isNaN(date) ? null : Math.max(date - Date.now(), 0);
-}
-
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-	return new Promise((resolve, reject) => {
-		signal.throwIfAborted();
-
-		const controller = new AbortController();
-
-		const timer = setTimeout(() => {
-			controller.abort();
-			resolve();
-		}, ms);
-
-		signal.addEventListener(
-			"abort",
-			() => {
-				clearTimeout(timer);
-				reject(signal.reason as Error);
-			},
-			{ once: true, signal: controller.signal },
-		);
-	});
 }
 
 /** Releases an unread body, so that its connection goes back to the pool. */

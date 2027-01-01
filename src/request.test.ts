@@ -1,3 +1,4 @@
+import { getEventListeners } from "node:events";
 import { createServer, type Server } from "node:net";
 import { runInNewContext } from "node:vm";
 
@@ -69,6 +70,14 @@ function createResponse(text: string, init?: ResponseInit) {
 const pendingValidation = new Promise<string>(() => {
 	/** Never settles. */
 });
+
+function failedBody(error: Error): ReadableStream<Uint8Array> {
+	return new ReadableStream({
+		start(controller) {
+			controller.error(error);
+		},
+	});
+}
 
 function stalledBody(signal: AbortSignal): ReadableStream<Uint8Array> {
 	return new ReadableStream({
@@ -371,6 +380,26 @@ errors("throws a TimeoutError when the timeout fires while reading an error body
 	assert.instance(error, TimeoutError);
 });
 
+errors("preserves unexpected body decoding errors as the cause of ParseError", async () => {
+	const cause = new TypeError("Invalid content encoding");
+	const { fetch } = createFetch(() => new Response(failedBody(cause)));
+	const error = await getError(request(url, { fetch, responseType: "text" }));
+	assert.instance(error, ParseError);
+	assert.is((error as ParseError).cause, cause);
+});
+
+errors("does not treat a validator exception as a transport failure", async () => {
+	const cause = new TypeError("fetch failed");
+	const { fetch, requests } = createFetch(() => Response.json("ok"));
+	const schema = v.pipe(
+		v.string(),
+		v.transform(() => throwError(cause)),
+	);
+	const error = await getError(request(url, { fetch, responseType: "json", schema, retries: 1 }));
+	assert.is(error, cause);
+	assert.is(requests.length, 1);
+});
+
 errors("throws a NetworkError for a cross-realm TypeError", async () => {
 	const cause = runInNewContext('new TypeError("fetch failed")') as Error;
 	const { fetch } = createFetch(() => throwError(cause));
@@ -561,6 +590,18 @@ retries("returns the response of a successful retry", async () => {
 	const response = await request(url, { fetch, responseType: "text", retries: 1 });
 
 	assert.is(response.data, "ok");
+});
+
+retries("retries dropped response bodies and releases the caller's abort listener", async () => {
+	const { signal } = new AbortController();
+	const { fetch, requests } = createFetch(
+		() => new Response(failedBody(new TypeError("terminated"))),
+		() => new Response("ok"),
+	);
+	const response = await request(url, { fetch, signal, responseType: "text", retries: 1 });
+	assert.is(response.data, "ok");
+	assert.is(requests.length, 2);
+	assert.is(getEventListeners(signal, "abort").length, 0);
 });
 
 retries("retries network errors", async () => {
