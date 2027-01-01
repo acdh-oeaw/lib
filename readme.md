@@ -2,6 +2,8 @@
 
 ## how to install
 
+Node.js users need version 26.12.0 or later.
+
 ```bash
 npm install @acdh-oeaw/lib
 ```

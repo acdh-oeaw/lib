@@ -2,6 +2,8 @@
 "@acdh-oeaw/lib": major
 ---
 
+- The minimum supported Node.js version is now 26.12.0. This includes fixes for memory leaks in
+  `AbortSignal.any()`.
 - Use `result(fn)` for synchronous work and `await resultAsync(fn)` for callbacks that can return
   promises. Check `result.ok` instead of comparing `error` with null. Both return caught errors as
   `unknown`. The deprecated `promise` adapter retains `data` and adds `ok`.
