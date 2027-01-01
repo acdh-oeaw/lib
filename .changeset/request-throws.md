@@ -13,6 +13,7 @@
 - `json` sends a json body. `body` only accepts `BodyInit`
 - `responseType` is `"bytes"`, `"json"`, `"text"` or `"void"`. An empty json body returns `undefined`
 - `timeout` is for the whole request, including retries and reading the body
+- `attemptTimeout` is for each attempt, and retries those which take longer
 - Retries only safe methods, and respects `retry-after`
 - Error messages contain the method and url, without credentials
 - Works without `AbortSignal.any`, and detects network errors and timeouts in Bun

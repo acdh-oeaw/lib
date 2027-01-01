@@ -23,12 +23,18 @@ type RequestBody =
 	  };
 
 interface BaseRequestOptions extends Omit<RequestInit, "body" | "method" | "signal"> {
+	/**
+	 * Milliseconds for each attempt, including reading the body. Attempts which take longer are retried like network
+	 * errors. Without it, a server which does not respond uses up the whole `timeout`, so there is no time for retries.
+	 */
+	attemptTimeout?: number;
 	fetch?: Fetch;
 	/** @default "get" */
 	method?: HttpMethod;
 	/**
-	 * Retries after network errors, and http 408, 429 and 5xx, for safe methods only. Waits with exponential backoff, or
-	 * as long as a `retry-after` header asks, if that fits within the `timeout` and is at most a minute.
+	 * Retries after network errors, attempts which exceed the `attemptTimeout`, and http 408, 429 and 5xx, for safe
+	 * methods only. Waits with exponential backoff, or as long as a `retry-after` header asks, if that fits within the
+	 * `timeout` and is at most a minute.
 	 *
 	 * @default 0
 	 */
@@ -83,6 +89,7 @@ export async function request<
 	options: RequestOptions<TResponseType, TSchema>,
 ): Promise<RequestResponse<ResponseData<TResponseType, TSchema>>> {
 	const {
+		attemptTimeout,
 		body: _body,
 		fetch = globalThis.fetch,
 		headers: _headers,
@@ -138,15 +145,15 @@ export async function request<
 	/** A stream can only be sent once. */
 	const canRetry = safeMethods.has(method) && !(body instanceof ReadableStream);
 
-	function toRequestError(error: unknown) {
+	function toRequestError(error: unknown, attemptSignal?: AbortSignal) {
 		const options = { cause: error, method, url: href };
 
 		if (callerSignal?.aborted === true) {
 			return new AbortError({ ...options, cause: callerSignal.reason });
 		}
 
-		/** Otherwise only the timeout aborts the signal. */
-		if (signal.aborted || isBunSocketTimeout(error)) {
+		/** Otherwise only the timeouts abort the signals. */
+		if (signal.aborted || attemptSignal?.aborted === true || isBunSocketTimeout(error)) {
 			return new TimeoutError(options);
 		}
 
@@ -159,36 +166,68 @@ export async function request<
 
 	try {
 		for (let attempt = 0; ; attempt++) {
-			let failure: HttpError | NetworkError;
+			let failure: HttpError | NetworkError | TimeoutError;
+
+			const attemptController = new AbortController();
+			const { signal: attemptSignal } = attemptController;
+
+			const attemptTimer =
+				attemptTimeout != null
+					? setTimeout(() => {
+							attemptController.abort(new DOMException("The attempt timed out.", "TimeoutError"));
+						}, attemptTimeout)
+					: undefined;
+
+			function onAbort() {
+				attemptController.abort(signal.reason);
+			}
+
+			if (signal.aborted) {
+				onAbort();
+			} else {
+				signal.addEventListener("abort", onAbort, { once: true });
+			}
 
 			try {
-				const response = await fetch(href, { ...init, body, headers, method, signal });
+				const response = await fetch(href, {
+					...init,
+					body,
+					headers,
+					method,
+					signal: attemptSignal,
+				});
 
 				if (response.ok) {
-					const data = await readBody(response);
+					const data = await readBody(response, attemptSignal);
 					return { data: data as ResponseData<TResponseType, TSchema>, headers: response.headers };
 				}
 
 				const errorBody = await readStart(response, errorBodyBytes);
 				/** `readStart` ignores errors, so a timeout or abort while reading would otherwise become an `HttpError`. */
-				signal.throwIfAborted();
+				attemptSignal.throwIfAborted();
 				failure = new HttpError({ body: errorBody, method, response, url: href });
 			} catch (error) {
 				if (error instanceof ParseError || error instanceof ValidationError) {
 					throw error;
 				}
 
-				const requestError = toRequestError(error);
+				const requestError = toRequestError(error, attemptSignal);
 
 				if (requestError == null) {
 					throw error;
 				}
 
-				if (!(requestError instanceof NetworkError)) {
+				const isAttemptTimeout =
+					requestError instanceof TimeoutError && attemptSignal.aborted && !signal.aborted;
+
+				if (!(requestError instanceof NetworkError) && !isAttemptTimeout) {
 					throw requestError;
 				}
 
 				failure = requestError;
+			} finally {
+				clearTimeout(attemptTimer);
+				signal.removeEventListener("abort", onAbort);
 			}
 
 			const delay = attempt < retries && canRetry ? getRetryDelay(failure, attempt) : null;
@@ -209,7 +248,7 @@ export async function request<
 		callerSignal?.removeEventListener("abort", onCallerAbort);
 	}
 
-	async function readBody(response: Response): Promise<unknown> {
+	async function readBody(response: Response, attemptSignal: AbortSignal): Promise<unknown> {
 		if (responseType === "void" || method === "HEAD") {
 			await discardBody(response);
 			return undefined;
@@ -228,7 +267,7 @@ export async function request<
 				data = text === "" ? undefined : JSON.parse(text);
 			}
 		} catch (error) {
-			if (toRequestError(error) != null) {
+			if (toRequestError(error, attemptSignal) != null) {
 				throw error;
 			}
 
@@ -249,7 +288,10 @@ export async function request<
 	}
 }
 
-function getRetryDelay(error: HttpError | NetworkError, attempt: number): number | null {
+function getRetryDelay(
+	error: HttpError | NetworkError | TimeoutError,
+	attempt: number,
+): number | null {
 	if (error instanceof HttpError) {
 		if (!retryableStatusCodes.has(error.status)) {
 			return null;
@@ -462,7 +504,7 @@ export class AbortError extends RequestError {
 	}
 }
 
-/** The request did not finish within its `timeout`, including retries. */
+/** The request did not finish within its `timeout`, including retries, or its last attempt within the `attemptTimeout`. */
 export class TimeoutError extends RequestError {
 	override readonly name = "TimeoutError";
 

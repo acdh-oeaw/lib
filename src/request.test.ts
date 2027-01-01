@@ -527,6 +527,118 @@ retries("retries network errors", async () => {
 	assert.is(response.data, "ok");
 });
 
+retries("retries attempts that time out, with a new signal", async () => {
+	const signals: Array<AbortSignal | null | undefined> = [];
+
+	function fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+		signals.push(init?.signal);
+		return signals.length === 1
+			? fetchUntilAborted(input, init)
+			: Promise.resolve(new Response("ok"));
+	}
+
+	const response = await request(url, {
+		attemptTimeout: 10,
+		fetch,
+		responseType: "text",
+		retries: 1,
+	});
+
+	assert.is(response.data, "ok");
+	assert.equal(
+		signals.map((signal) => signal?.aborted),
+		[true, false],
+	);
+});
+
+retries("retries attempts that time out while reading the body", async () => {
+	const { fetch, requests } = createFetch(
+		(request) => {
+			const body = new ReadableStream({
+				start(controller) {
+					request.signal.addEventListener("abort", () => {
+						controller.error(request.signal.reason);
+					});
+				},
+			});
+			return new Response(body);
+		},
+		() => new Response("ok"),
+	);
+
+	const response = await request(url, {
+		attemptTimeout: 10,
+		fetch,
+		responseType: "text",
+		retries: 1,
+	});
+
+	assert.is(response.data, "ok");
+	assert.is(requests.length, 2);
+});
+
+retries("throws a TimeoutError when the last attempt times out", async () => {
+	let calls = 0;
+
+	function fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+		calls++;
+		return fetchUntilAborted(input, init);
+	}
+
+	const error = await getError(
+		request(url, { attemptTimeout: 10, fetch, responseType: "void", retries: 1 }),
+	);
+
+	assert.instance(error, TimeoutError);
+	assert.is(calls, 2);
+});
+
+retries("does not retry when the whole request times out", async () => {
+	let calls = 0;
+
+	function fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+		calls++;
+		return fetchUntilAborted(input, init);
+	}
+
+	const error = await getError(
+		request(url, { attemptTimeout: 1000, fetch, responseType: "void", retries: 2, timeout: 10 }),
+	);
+
+	assert.instance(error, TimeoutError);
+	assert.is(calls, 1);
+});
+
+retries("does not retry attempts that time out for methods that are not safe", async () => {
+	let calls = 0;
+
+	function fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+		calls++;
+		return fetchUntilAborted(input, init);
+	}
+
+	const error = await getError(
+		request(url, { attemptTimeout: 10, fetch, method: "post", responseType: "void", retries: 2 }),
+	);
+
+	assert.instance(error, TimeoutError);
+	assert.is(calls, 1);
+});
+
+retries("throws an AbortError when the caller aborts an attempt", async () => {
+	const error = await getError(
+		request(url, {
+			attemptTimeout: 1000,
+			fetch: fetchUntilAborted,
+			responseType: "void",
+			retries: 2,
+			signal: AbortSignal.timeout(10),
+		}),
+	);
+
+	assert.instance(error, AbortError);
+});
+
 retries("does not retry methods that are not safe", async () => {
 	const { fetch, requests } = createFetch(
 		() => new Response(null, { status: 503, headers: { "retry-after": "0" } }),
