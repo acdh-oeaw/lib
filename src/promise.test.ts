@@ -23,4 +23,9 @@ test("should handle rejected promise", async () => {
 	assert.is(String(error), "Error: wrong");
 });
 
+test("distinguishes null success from null rejection", async () => {
+	assert.is((await promise(() => null)).ok, true);
+	assert.is((await promise(() => Promise.reject(null))).ok, false);
+});
+
 test.run();
